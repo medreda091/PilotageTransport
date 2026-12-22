@@ -121,7 +121,9 @@ def _draw_delay(rng: random.Random, line: Line, departure: datetime, bad_weather
         delay = rng.randint(8, 18)
     else:
         delay = rng.randint(19, 55)
-    return max(0, round(delay * fragility))
+    # Plafond réaliste : au-delà de deux heures et demie, la circulation
+    # serait supprimée plutôt qu'assurée avec un tel retard.
+    return min(150, max(0, round(delay * fragility)))
 
 
 def generate_rows(seed: int = SEED) -> list[dict]:
