@@ -37,6 +37,15 @@ jobs:
           exit 1
       - name: Vérifier les KPI exposés
         run: curl -sf http://127.0.0.1:8000/kpi | grep -q regularite_5min_pct
+      - name: Vérifier le chargement PostgreSQL
+        run: |
+          faits=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc "SELECT COUNT(*) FROM fact_circulation")
+          lignes=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc "SELECT COUNT(*) FROM vue_regularite_lignes")
+          echo "faits chargés : $faits, lignes dans la vue : $lignes"
+          test "$faits" -gt 20000
+          test "$lignes" -eq 6
       - name: Arrêter la stack
         if: always()
         run: docker compose down -v

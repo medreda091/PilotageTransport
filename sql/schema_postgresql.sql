@@ -1,6 +1,7 @@
 -- Modèle en étoile PilotageTransport pour PostgreSQL.
--- La démonstration locale charge la même structure en SQLite (app/etl.py),
--- ce schéma sert au déploiement Docker Compose et à l'import Power BI.
+-- La démonstration locale charge la même structure en SQLite (app/etl.py) ;
+-- dans Docker Compose, app/postgres_loader.py recopie dimensions et faits
+-- dans ce schéma, que Power BI interroge ensuite en import.
 
 CREATE TABLE IF NOT EXISTS dim_date (
     date_key    DATE PRIMARY KEY,

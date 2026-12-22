@@ -5,14 +5,15 @@ services:
       - "8000:8000"
     environment:
       PORT: "8000"
+      DATABASE_URL: "postgresql://pilote:pilote-demo@postgres:5432/pilotage_transport"
     depends_on:
       postgres:
         condition: service_healthy
 
-  # PostgreSQL accueille le modèle en étoile pour l'import Power BI ;
-  # le schéma est créé au premier démarrage. Le chargement des faits
-  # dans PostgreSQL est la première étape de la feuille de route :
-  # la démonstration tourne pour l'instant sur SQLite, même structure.
+  # PostgreSQL accueille le modèle en étoile pour l'import Power BI :
+  # le schéma est créé au premier démarrage, puis l'application charge
+  # dimensions et faits à chaque lancement (app/postgres_loader.py),
+  # en plus de la démonstration locale SQLite, même structure.
   postgres:
     image: postgres:16-alpine
     environment:
