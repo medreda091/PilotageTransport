@@ -1,0 +1,35 @@
+services:
+  application:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # PostgreSQL accueille le modèle en étoile pour l'import Power BI ;
+  # le schéma est créé au premier démarrage. Le chargement des faits
+  # dans PostgreSQL est la première étape de la feuille de route :
+  # la démonstration tourne pour l'instant sur SQLite, même structure.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pilotage_transport
+      POSTGRES_USER: pilote
+      POSTGRES_PASSWORD: pilote-demo
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./sql/schema_postgresql.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/vues_analytiques.sql:/docker-entrypoint-initdb.d/02-vues.sql:ro
+      - donnees-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pilote -d pilotage_transport"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  donnees-postgres:

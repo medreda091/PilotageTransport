@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lancer les tests
+        run: python -m unittest discover -s tests -v
+      - name: Vérifier le pipeline et le tableau de bord
+        run: |
+          python -m app.etl
+          python -m app.dashboard
+          test -s apercu/tableau-de-bord.html
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire et démarrer la stack
+        run: docker compose up --build -d
+      - name: Vérifier la santé de l'application
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health; then exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Vérifier les KPI exposés
+        run: curl -sf http://127.0.0.1:8000/kpi | grep -q regularite_5min_pct
+      - name: Arrêter la stack
+        if: always()
+        run: docker compose down -v
