@@ -1,0 +1,130 @@
+# PilotageTransport
+
+Plateforme de pilotage de la régularité d'un réseau de transport, pensée
+comme un datalab métier : ingestion des circulations, contrôles qualité,
+modèle en étoile, indicateurs de régularité, tableau de bord, API REST et
+volet Power BI, avec les mêmes définitions partout.
+
+![Aperçu des indicateurs](apercu/apercu-kpi.png)
+
+## Pourquoi ce projet
+
+Un exploitant de transport ne manque pas de données, il manque de réponses
+rapides : quelle ligne décroche, depuis quand, à cause de quoi, combien de
+voyageurs sont touchés, et est-ce que ça empire en heure de pointe ?
+PilotageTransport répond à ces questions de bout en bout, de la donnée
+brute d'exploitation jusqu'à l'indicateur présenté en comité.
+
+Le réseau « Horizon » est fictif : 6 lignes, 14 gares, six mois de
+circulations simulées (janvier à juin 2026) avec une graine fixe. Aucune
+donnée réelle d'exploitant n'est utilisée.
+
+## Ce que contient la V1
+
+- **Générateur de données déterministe** (`app/generator.py`) : 26 474
+  circulations brutes avec horaires prévus et réels, retards et causes,
+  suppressions, fréquentation, heures de pointe — et quelques défauts
+  volontaires (doublons, cause hors référentiel, retards aberrants) pour
+  exercer le contrôle qualité.
+- **Pipeline ETL** (`app/etl.py`) : extraction, nettoyage, rapport de
+  rejets motivé, chargement dans un modèle en étoile (faits circulations,
+  dimensions date, ligne, gare, cause). SQLite pour la démonstration
+  locale, schéma PostgreSQL fourni dans `sql/`.
+- **Indicateurs métier** (`app/kpi.py`) : régularité à 5 et 15 minutes,
+  part à l'heure, retard moyen, médian et p95, taux de suppression,
+  fréquentation, détail par ligne, par mois, par cause, pointe contre
+  creuse, gares les plus touchées.
+- **Tableau de bord web** (`app/dashboard.py`) : page HTML autonome,
+  graphiques SVG dessinés côté Python, aucune dépendance JavaScript.
+  Aperçu versionné dans `apercu/`.
+- **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
+  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes`,
+  `/circulations?ligne=L4&retard_min=15&limite=50`, et le tableau de bord
+  sur `/`.
+- **Volet Power BI** (`powerbi/`) : modèle en étoile documenté, 20 mesures
+  DAX, requêtes Power Query d'import. Prêt à importer dans Power BI
+  Desktop ; aucun PBIX n'est versionné.
+- **Docker et CI** : Dockerfile, Docker Compose avec PostgreSQL et
+  healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
+  bord et démarre réellement la stack pour vérifier `/health` et `/kpi`.
+- **26 tests automatisés** (unittest, bibliothèque standard) sur la
+  génération, l'ETL, les KPI, l'API et le tableau de bord.
+
+## Indicateurs de la démonstration
+
+Sur les 26 440 circulations chargées (34 rejets qualité motivés) :
+régularité à 5 minutes de **68,6 %**, 89,6 % à 15 minutes, 45,1 % à
+l'heure, retard moyen de 5,9 minutes (médiane 2, p95 25), 2,03 % de
+suppressions et 7 186 795 voyageurs transportés.
+
+**Le point de vigilance du semestre** : la Ligne des Cimes décroche au
+printemps. Sa régularité à 5 minutes passe de 65,6 % (janvier-mars) à
+46,8 % (avril-juin) et son taux de suppression grimpe de 2,1 % à 5,8 %.
+La cause dominante du réseau est « Travaux et limitation
+d'infrastructure » avec 22,0 % des minutes perdues. En heure de pointe,
+la régularité du réseau tombe à 63,3 %, contre 70,2 % en heure creuse.
+
+## Lancement rapide
+
+Sans rien installer d'autre que Python 3.12 :
+
+```bash
+python3 -m app.main
+# tableau de bord et API sur http://127.0.0.1:8000
+```
+
+Avec Docker Compose (application + PostgreSQL) :
+
+```bash
+docker compose up --build
+```
+
+Pipeline et tableau de bord seuls :
+
+```bash
+python3 -m app.etl        # génération + chargement + rapport qualité
+python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
+python3 -m unittest discover -s tests -v
+```
+
+## Architecture
+
+```text
+app/generator.py   circulations brutes simulées (graine fixe)
+app/etl.py         nettoyage, contrôles qualité, modèle en étoile
+app/kpi.py         définitions et calcul des indicateurs
+app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
+app/api.py         API REST (bibliothèque standard)
+app/main.py        pipeline puis service, point d'entrée Docker
+sql/               schéma PostgreSQL et vues analytiques
+powerbi/           modèle en étoile, mesures DAX, Power Query
+tests/             26 tests unittest
+```
+
+## Feuille de route
+
+Le projet avance par commits quotidiens, une brique à la fois :
+
+- **Semaine 1** : chargement des faits dans PostgreSQL depuis le pipeline,
+  export CSV du modèle en étoile pour Power BI, filtres du tableau de bord
+  par ligne et par mois.
+- **Semaine 2** : ingestion d'un flux temps réel simulé (circulations du
+  jour rejouées minute par minute), alertes de seuil sur la régularité
+  horaire, journal des incidents.
+- **Semaine 3** : carte du réseau en SVG avec état des lignes, classement
+  des gares par retard moyen, comparaison semaine à semaine.
+- **Semaine 4** : prévisions simples de retard par ligne et par tranche
+  horaire (moyennes mobiles et saisonnalité), rapport hebdomadaire
+  automatique en Markdown, durcissement de l'API (pagination, cache).
+
+## Limites honnêtes
+
+- Données entièrement simulées : les ordres de grandeur sont réalistes,
+  ce ne sont pas les chiffres d'un exploitant réel.
+- La démonstration charge SQLite ; PostgreSQL est fourni en schéma, en
+  vues et dans Docker Compose, mais le chargement des faits dans
+  PostgreSQL reste à brancher (semaine 1 de la feuille de route).
+- Aucun PBIX versionné : le volet Power BI est livré en modèle, mesures
+  DAX et requêtes Power Query prêts à importer.
+- L'aperçu PNG est dessiné par le code (Pillow si disponible) ; le
+  tableau de bord HTML reste la référence visuelle.
