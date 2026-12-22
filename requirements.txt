@@ -1,0 +1,4 @@
+# Seule dépendance externe : le pilote PostgreSQL, utilisé quand
+# DATABASE_URL est définie (stack Docker Compose). La démonstration
+# locale SQLite et les tests tournent en bibliothèque standard.
+psycopg[binary]>=3.2,<4
