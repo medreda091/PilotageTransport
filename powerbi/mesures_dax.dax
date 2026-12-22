@@ -1,0 +1,107 @@
+// Mesures DAX PilotageTransport
+// Définitions alignées sur l'API REST et les vues SQL :
+// régularité calculée sur les circulations assurées, suppressions à part.
+
+Circulations prévues =
+COUNTROWS ( fact_circulation )
+
+Circulations assurées =
+CALCULATE ( [Circulations prévues], fact_circulation[cancelled] = 0 )
+
+Suppressions =
+CALCULATE ( [Circulations prévues], fact_circulation[cancelled] = 1 )
+
+Taux de suppression % =
+DIVIDE ( [Suppressions], [Circulations prévues] )
+
+Régularité 5 min % =
+DIVIDE (
+    CALCULATE (
+        [Circulations assurées],
+        fact_circulation[delay_minutes] < 5
+    ),
+    [Circulations assurées]
+)
+
+Régularité 15 min % =
+DIVIDE (
+    CALCULATE (
+        [Circulations assurées],
+        fact_circulation[delay_minutes] < 15
+    ),
+    [Circulations assurées]
+)
+
+À l'heure % =
+DIVIDE (
+    CALCULATE (
+        [Circulations assurées],
+        fact_circulation[delay_minutes] <= 1
+    ),
+    [Circulations assurées]
+)
+
+Retard moyen (min) =
+CALCULATE (
+    AVERAGE ( fact_circulation[delay_minutes] ),
+    fact_circulation[cancelled] = 0
+)
+
+Retard médian (min) =
+CALCULATE (
+    MEDIAN ( fact_circulation[delay_minutes] ),
+    fact_circulation[cancelled] = 0
+)
+
+Retard p95 (min) =
+CALCULATE (
+    PERCENTILEX.INC (
+        fact_circulation,
+        fact_circulation[delay_minutes],
+        0.95
+    ),
+    fact_circulation[cancelled] = 0
+)
+
+Minutes perdues =
+SUMX (
+    FILTER ( fact_circulation, fact_circulation[cancelled] = 0 ),
+    fact_circulation[delay_minutes]
+)
+
+Voyageurs transportés =
+SUM ( fact_circulation[passengers] )
+
+Voyageurs par circulation assurée =
+DIVIDE ( [Voyageurs transportés], [Circulations assurées] )
+
+Régularité pointe % =
+CALCULATE ( [Régularité 5 min %], fact_circulation[is_peak] = 1 )
+
+Régularité creuse % =
+CALCULATE ( [Régularité 5 min %], fact_circulation[is_peak] = 0 )
+
+Écart pointe creuse (pts) =
+[Régularité pointe %] - [Régularité creuse %]
+
+// Variations temporelles : supposent dim_date marquée comme table de dates.
+Régularité mois précédent % =
+CALCULATE (
+    [Régularité 5 min %],
+    DATEADD ( dim_date[date_key], -1, MONTH )
+)
+
+Variation régularité (pts) =
+[Régularité 5 min %] - [Régularité mois précédent %]
+
+Voyageurs mois précédent =
+CALCULATE (
+    [Voyageurs transportés],
+    DATEADD ( dim_date[date_key], -1, MONTH )
+)
+
+Variation voyageurs % =
+DIVIDE (
+    [Voyageurs transportés] - [Voyageurs mois précédent],
+    [Voyageurs mois précédent]
+)
