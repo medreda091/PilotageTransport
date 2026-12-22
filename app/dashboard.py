@@ -1,0 +1,311 @@
+"""Tableau de bord statique du réseau : HTML autonome, graphiques SVG.
+
+Aucune dépendance JavaScript : les graphiques sont dessinés en SVG côté
+Python, la page s'ouvre telle quelle dans un navigateur et peut être
+partagée ou imprimée. Un aperçu PNG est aussi produit pour la présentation
+du projet.
+"""
+
+from __future__ import annotations
+
+import html
+from pathlib import Path
+
+from app.kpi import compute_kpis, main_insight
+
+TEAL = "#0f766e"
+TEAL_DARK = "#115e59"
+AMBER = "#d97706"
+RED = "#b91c1c"
+INK = "#1f2937"
+MUTED = "#6b7280"
+
+
+def _fmt(value: float, digits: int = 1) -> str:
+    return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
+def _bar_chart(items: list[tuple[str, float]], max_value: float, color: str,
+               unit: str = " %") -> str:
+    """Barres horizontales SVG avec libellés et valeurs."""
+    row_height, label_width, chart_width = 30, 210, 420
+    height = row_height * len(items) + 8
+    parts = [
+        f'<svg viewBox="0 0 {label_width + chart_width + 70} {height}" '
+        f'role="img" style="width:100%;height:auto">'
+    ]
+    for index, (label, value) in enumerate(items):
+        y = index * row_height + 6
+        width = chart_width * value / max_value if max_value else 0
+        parts.append(
+            f'<text x="{label_width - 10}" y="{y + 15}" text-anchor="end" '
+            f'font-size="13" fill="{INK}">{html.escape(label)}</text>'
+            f'<rect x="{label_width}" y="{y}" width="{width:.0f}" height="18" '
+            f'rx="4" fill="{color}"/>'
+            f'<text x="{label_width + width + 8:.0f}" y="{y + 15}" '
+            f'font-size="13" font-weight="600" fill="{INK}">'
+            f'{_fmt(value)}{unit}</text>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _line_chart(points: list[tuple[str, float]], color: str) -> str:
+    """Courbe mensuelle SVG avec points et valeurs."""
+    width, height, pad = 700, 240, 46
+    values = [value for _label, value in points]
+    low, high = min(values) - 2, max(values) + 2
+    step = (width - 2 * pad) / max(1, len(points) - 1)
+
+    def xy(index: int, value: float) -> tuple[float, float]:
+        x = pad + index * step
+        y = height - pad - (value - low) / (high - low) * (height - 2 * pad)
+        return x, y
+
+    coords = [xy(i, value) for i, (_l, value) in enumerate(points)]
+    polyline = " ".join(f"{x:.0f},{y:.0f}" for x, y in coords)
+    parts = [
+        f'<svg viewBox="0 0 {width} {height}" role="img" '
+        f'style="width:100%;height:auto">',
+        f'<polyline points="{polyline}" fill="none" stroke="{color}" '
+        f'stroke-width="3" stroke-linejoin="round"/>',
+    ]
+    for (label, value), (x, y) in zip(points, coords):
+        parts.append(
+            f'<circle cx="{x:.0f}" cy="{y:.0f}" r="5" fill="{color}"/>'
+            f'<text x="{x:.0f}" y="{y - 12:.0f}" text-anchor="middle" '
+            f'font-size="13" font-weight="600" fill="{INK}">{_fmt(value)} %</text>'
+            f'<text x="{x:.0f}" y="{height - 14}" text-anchor="middle" '
+            f'font-size="12" fill="{MUTED}">{html.escape(label)}</text>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def render_dashboard(kpis: dict) -> str:
+    global_kpi = kpis["global"]
+    cards = [
+        ("Régularité à 5 min", f"{_fmt(global_kpi['regularite_5min_pct'])} %"),
+        ("À l'heure (≤ 1 min)", f"{_fmt(global_kpi['a_l_heure_pct'])} %"),
+        ("Retard moyen", f"{_fmt(global_kpi['retard_moyen_min'])} min"),
+        ("Retard p95", f"{_fmt(global_kpi['retard_p95_min'], 0)} min"),
+        ("Suppressions", f"{_fmt(global_kpi['taux_suppression_pct'], 2)} %"),
+        ("Voyageurs transportés", _fmt(global_kpi["voyageurs"], 0)),
+    ]
+    cards_html = "".join(
+        f'<div class="carte"><div class="valeur">{value}</div>'
+        f'<div class="libelle">{label}</div></div>'
+        for label, value in cards
+    )
+
+    lines_chart = _bar_chart(
+        [(f"{l['line_code']} · {l['line_name']}", l["regularite_5min_pct"])
+         for l in kpis["par_ligne"]],
+        max_value=100, color=TEAL,
+    )
+    causes_chart = _bar_chart(
+        [(c["cause_label"], c["part_minutes_pct"]) for c in kpis["par_cause"]],
+        max_value=max(c["part_minutes_pct"] for c in kpis["par_cause"]),
+        color=AMBER,
+    )
+    monthly_chart = _line_chart(
+        [(m["month_label"].split()[0][:4] + ".", m["regularite_5min_pct"])
+         for m in kpis["par_mois"]],
+        color=TEAL_DARK,
+    )
+
+    line_rows = "".join(
+        "<tr>"
+        f"<td>{l['line_code']} · {html.escape(l['line_name'])}</td>"
+        f"<td>{_fmt(l['circulations'], 0)}</td>"
+        f"<td>{_fmt(l['regularite_5min_pct'])} %</td>"
+        f"<td>{_fmt(l['regularite_15min_pct'])} %</td>"
+        f"<td>{_fmt(l['retard_moyen_min'])} min</td>"
+        f"<td>{_fmt(l['taux_suppression_pct'], 2)} %</td>"
+        f"<td>{_fmt(l['voyageurs'], 0)}</td>"
+        "</tr>"
+        for l in kpis["par_ligne"]
+    )
+    station_rows = "".join(
+        f"<tr><td>{html.escape(s['station_name'])}</td>"
+        f"<td>{_fmt(s['arrivees_tres_en_retard'], 0)}</td></tr>"
+        for s in kpis["gares_les_plus_touchees"]
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PilotageTransport — régularité du réseau Horizon</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         margin: 0; background: #f3f6f6; color: {INK}; }}
+  header {{ background: {TEAL_DARK}; color: #fff; padding: 28px 32px; }}
+  header h1 {{ margin: 0 0 6px; font-size: 26px; }}
+  header p {{ margin: 0; opacity: .88; }}
+  main {{ max-width: 1080px; margin: 0 auto; padding: 24px 20px 40px; }}
+  .cartes {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+             gap: 14px; margin-bottom: 18px; }}
+  .carte {{ background: #fff; border-radius: 12px; padding: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
+  .valeur {{ font-size: 26px; font-weight: 700; color: {TEAL_DARK}; }}
+  .libelle {{ color: {MUTED}; font-size: 13px; margin-top: 4px; }}
+  section {{ background: #fff; border-radius: 12px; padding: 20px 24px;
+             margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
+  h2 {{ margin: 0 0 14px; font-size: 18px; }}
+  .insight {{ border-left: 5px solid {RED}; background: #fef2f2;
+              padding: 14px 18px; border-radius: 8px; line-height: 1.55; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
+  th, td {{ text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }}
+  th {{ color: {MUTED}; font-weight: 600; }}
+  footer {{ color: {MUTED}; font-size: 13px; text-align: center; }}
+</style>
+</head>
+<body>
+<header>
+  <h1>PilotageTransport — régularité du réseau Horizon</h1>
+  <p>Janvier à juin 2026 · {_fmt(global_kpi['circulations'], 0)} circulations
+     analysées · données de démonstration simulées</p>
+</header>
+<main>
+  <div class="cartes">{cards_html}</div>
+
+  <section>
+    <h2>Le point de vigilance du semestre</h2>
+    <p class="insight">{html.escape(main_insight(kpis))}</p>
+    <p>En heure de pointe, la régularité tombe à
+       {_fmt(kpis['pointe']['regularite_5min_pct'])} %, contre
+       {_fmt(kpis['creuse']['regularite_5min_pct'])} % en heure creuse.</p>
+  </section>
+
+  <section>
+    <h2>Régularité à 5 minutes par ligne</h2>
+    {lines_chart}
+  </section>
+
+  <section>
+    <h2>Évolution mensuelle de la régularité</h2>
+    {monthly_chart}
+  </section>
+
+  <section>
+    <h2>Causes de retard (part des minutes perdues)</h2>
+    {causes_chart}
+  </section>
+
+  <section>
+    <h2>Détail par ligne</h2>
+    <table>
+      <tr><th>Ligne</th><th>Circulations</th><th>Rég. 5 min</th>
+          <th>Rég. 15 min</th><th>Retard moyen</th><th>Suppressions</th>
+          <th>Voyageurs</th></tr>
+      {line_rows}
+    </table>
+  </section>
+
+  <section>
+    <h2>Gares d'arrivée les plus touchées (arrivées à 15 min et plus)</h2>
+    <table>
+      <tr><th>Gare</th><th>Arrivées très en retard</th></tr>
+      {station_rows}
+    </table>
+  </section>
+
+  <footer>Réseau fictif, données simulées à graine fixe — aucun lien avec un
+  exploitant réel. Définitions : régularité calculée sur les circulations
+  assurées, suppressions suivies à part.</footer>
+</main>
+</body>
+</html>
+"""
+
+
+def write_dashboard(db_path: str | Path, output: str | Path) -> Path:
+    kpis = compute_kpis(db_path)
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_dashboard(kpis), encoding="utf-8")
+    return target
+
+
+def write_preview_png(db_path: str | Path, output: str | Path) -> Path | None:
+    """Aperçu PNG du tableau de bord pour la présentation du projet.
+
+    Dessiné avec Pillow quand il est disponible ; sinon on s'en passe,
+    le HTML reste la référence.
+    """
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return None
+
+    kpis = compute_kpis(db_path)
+    global_kpi = kpis["global"]
+    width, height = 1200, 627
+    image = Image.new("RGB", (width, height), "#f3f6f6")
+    draw = ImageDraw.Draw(image)
+
+    def font(size: int, bold: bool = False):
+        candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+        for candidate in candidates:
+            try:
+                return ImageFont.truetype(candidate, size)
+            except OSError:
+                continue
+        return ImageFont.load_default()
+
+    draw.rectangle([0, 0, width, 118], fill=TEAL_DARK)
+    draw.text((44, 30), "PilotageTransport", font=font(40, True), fill="#ffffff")
+    draw.text(
+        (44, 80),
+        "Régularité du réseau Horizon · janvier à juin 2026 · données simulées",
+        font=font(20), fill="#d7ecea",
+    )
+
+    cards = [
+        ("Régularité 5 min", f"{_fmt(global_kpi['regularite_5min_pct'])} %"),
+        ("Retard moyen", f"{_fmt(global_kpi['retard_moyen_min'])} min"),
+        ("Suppressions", f"{_fmt(global_kpi['taux_suppression_pct'], 2)} %"),
+        ("Voyageurs", _fmt(global_kpi["voyageurs"], 0)),
+    ]
+    card_width = (width - 88 - 3 * 18) // 4
+    for index, (label, value) in enumerate(cards):
+        x = 44 + index * (card_width + 18)
+        draw.rounded_rectangle([x, 142, x + card_width, 252], 14, fill="#ffffff")
+        draw.text((x + 20, 162), value, font=font(34, True), fill=TEAL_DARK)
+        draw.text((x + 20, 212), label, font=font(18), fill=MUTED)
+
+    draw.rounded_rectangle([44, 282, width - 44, 583], 14, fill="#ffffff")
+    draw.text((70, 304), "Régularité à 5 minutes par ligne",
+              font=font(24, True), fill=INK)
+    y = 350
+    for line in kpis["par_ligne"]:
+        label = f"{line['line_code']} · {line['line_name']}"
+        draw.text((70, y), label, font=font(19), fill=INK)
+        bar_x, bar_max = 430, 560
+        bar_width = bar_max * line["regularite_5min_pct"] / 100
+        color = RED if line["regularite_5min_pct"] < 60 else TEAL
+        draw.rounded_rectangle([bar_x, y + 2, bar_x + bar_width, y + 22], 6, fill=color)
+        draw.text(
+            (bar_x + bar_width + 14, y),
+            f"{_fmt(line['regularite_5min_pct'])} %",
+            font=font(19, True), fill=INK,
+        )
+        y += 38
+
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target)
+    return target
+
+
+if __name__ == "__main__":
+    from app.etl import run_pipeline
+
+    run_pipeline()
+    print(write_dashboard("donnees/pilotage_transport.db", "apercu/tableau-de-bord.html"))
+    print(write_preview_png("donnees/pilotage_transport.db", "apercu/apercu-kpi.png"))
