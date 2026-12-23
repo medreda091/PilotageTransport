@@ -45,16 +45,22 @@ donnée réelle d'exploitant n'est utilisée.
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
   transactionnelle, avec contrôle des volumes chargés.
+- **Export CSV** (`app/export_csv.py`) : les cinq tables du modèle en
+  étoile écrites en CSV dans `donnees/export/`, avec un manifeste JSON
+  (volumes et empreintes SHA-256). Import Power BI possible sans Docker
+  ni PostgreSQL ; export déterministe, refusé si une clé étrangère est
+  orpheline.
 - **Volet Power BI** (`powerbi/`) : modèle en étoile documenté, 20 mesures
-  DAX, requêtes Power Query d'import sur le PostgreSQL de la stack.
-  Prêt à importer dans Power BI Desktop ; aucun PBIX n'est versionné.
+  DAX, requêtes Power Query d'import sur le PostgreSQL de la stack ou
+  sur les CSV exportés. Prêt à importer dans Power BI Desktop ; aucun
+  PBIX n'est versionné.
 - **Docker et CI** : Dockerfile, Docker Compose avec PostgreSQL et
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **31 tests automatisés** (unittest, bibliothèque standard) sur la
-  génération, l'ETL, les KPI, l'API, le tableau de bord et le chargement
-  PostgreSQL.
+- **38 tests automatisés** (unittest, bibliothèque standard) sur la
+  génération, l'ETL, les KPI, l'API, le tableau de bord, le chargement
+  PostgreSQL et l'export CSV.
 
 ## Indicateurs de la démonstration
 
@@ -90,6 +96,7 @@ Pipeline et tableau de bord seuls :
 
 ```bash
 python3 -m app.etl        # génération + chargement + rapport qualité
+python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
 ```
@@ -100,13 +107,14 @@ python3 -m unittest discover -s tests -v
 app/generator.py   circulations brutes simulées (graine fixe)
 app/etl.py         nettoyage, contrôles qualité, modèle en étoile
 app/postgres_loader.py  chargement du modèle en étoile dans PostgreSQL
+app/export_csv.py  export CSV du modèle en étoile pour Power BI
 app/kpi.py         définitions et calcul des indicateurs
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             31 tests unittest
+tests/             38 tests unittest
 ```
 
 ## Feuille de route
@@ -115,8 +123,9 @@ Le projet avance par commits quotidiens, une brique à la fois :
 
 - **Semaine 1** : ~~chargement des faits dans PostgreSQL depuis le
   pipeline~~ (fait le 22/12 : chargement idempotent vérifié par la CI),
-  export CSV du modèle en étoile pour Power BI, filtres du tableau de bord
-  par ligne et par mois.
+  ~~export CSV du modèle en étoile pour Power BI~~ (fait le 23/12 :
+  cinq CSV + manifeste, volumes réconciliés avec les KPI), filtres du
+  tableau de bord par ligne et par mois.
 - **Semaine 2** : ingestion d'un flux temps réel simulé (circulations du
   jour rejouées minute par minute), alertes de seuil sur la régularité
   horaire, journal des incidents.

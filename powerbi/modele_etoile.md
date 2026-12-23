@@ -38,13 +38,26 @@ Toutes les relations sont en sens unique, de la dimension vers les faits.
 
 ## Import
 
-1. Lancer le pipeline (`python3 -m app.etl`) pour produire la base, ou
-   démarrer la stack Docker Compose pour PostgreSQL.
-2. Dans Power BI Desktop : Obtenir les données → PostgreSQL (ou les CSV
-   exportés), charger les cinq tables.
-3. Créer les relations ci-dessus, marquer `dim_date` comme table de dates.
-4. Coller les mesures de `mesures_dax.dax` dans une table de mesures.
-5. Visuels conseillés : cartes KPI (régularité 5 min, retard moyen,
+Deux chemins, mêmes tables et mêmes définitions :
+
+- **Sans Docker (CSV)** : lancer le pipeline puis l'export
+  (`python3 -m app.etl` puis `python3 -m app.export_csv`). Les cinq CSV
+  arrivent dans `donnees/export/`, accompagnés de `manifeste.json`
+  (volume et empreinte SHA-256 de chaque fichier, pour vérifier que
+  l'import porte sur le bon export). Dans Power BI Desktop : Obtenir
+  les données → Texte/CSV, charger les cinq fichiers. Les indicateurs
+  `cancelled`, `is_peak` et `is_weekend` sont exportés en 0/1
+  numériques, comme les attendent les mesures DAX ; le retard et la
+  cause d'une circulation supprimée sont des cellules vides.
+- **Avec la stack Docker (PostgreSQL)** : démarrer Docker Compose, puis
+  Obtenir les données → PostgreSQL et charger les cinq tables. Les
+  requêtes de `requetes_power_query.pq` couvrent les deux sources.
+
+Ensuite, dans les deux cas :
+
+1. Créer les relations ci-dessus, marquer `dim_date` comme table de dates.
+2. Coller les mesures de `mesures_dax.dax` dans une table de mesures.
+3. Visuels conseillés : cartes KPI (régularité 5 min, retard moyen,
    suppressions, voyageurs), courbe mensuelle de régularité, barres par
    ligne triées, barres des causes en minutes perdues, segments ligne /
    mois / pointe-creuse.
