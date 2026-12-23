@@ -20,6 +20,24 @@ jobs:
           python -m app.etl
           python -m app.dashboard
           test -s apercu/tableau-de-bord.html
+      - name: Vérifier l'export CSV pour Power BI
+        run: |
+          python -m app.export_csv
+          for table in dim_date dim_line dim_station dim_cause fact_circulation; do
+            test -s "donnees/export/$table.csv"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifeste = json.loads(
+              Path("donnees/export/manifeste.json").read_text(encoding="utf-8")
+          )
+          faits = manifeste["tables"]["fact_circulation"]["lignes"]
+          lignes = manifeste["tables"]["dim_line"]["lignes"]
+          print(f"faits exportés : {faits}, lignes du réseau : {lignes}")
+          assert faits > 20000, faits
+          assert lignes == 6, lignes
+          PY
 
   docker:
     runs-on: ubuntu-latest
