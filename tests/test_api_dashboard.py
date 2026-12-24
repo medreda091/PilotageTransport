@@ -34,6 +34,10 @@ class TestApiEtDashboard(unittest.TestCase):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as response:
             return response.status, json.loads(response.read().decode("utf-8"))
 
+    def get_text(self, path):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as response:
+            return response.status, response.read().decode("utf-8")
+
     def test_health(self):
         status, payload = self.get_json("/health")
         self.assertEqual(status, 200)
@@ -61,11 +65,48 @@ class TestApiEtDashboard(unittest.TestCase):
             self.get_json("/route-inconnue")
         self.assertEqual(context.exception.code, 404)
 
+    def test_kpi_filtre_par_ligne_et_mois(self):
+        status, payload = self.get_json("/kpi?ligne=L4&mois=5")
+        self.assertEqual(status, 200)
+        expected = compute_kpis(self.db, line="L4", month=5)["global"]
+        self.assertEqual(payload["global"], expected)
+        self.assertEqual(payload["filtres"]["ligne"], "L4")
+        self.assertEqual(payload["filtres"]["mois"], 5)
+        self.assertIn("mai 2026", payload["insight"])
+
+    def test_kpi_lignes_filtre_par_mois(self):
+        status, payload = self.get_json("/kpi/lignes?mois=5")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload), 6)
+        month = compute_kpis(self.db, month=5)["global"]
+        self.assertEqual(sum(l["circulations"] for l in payload),
+                         month["circulations"])
+
+    def test_filtre_invalide_400(self):
+        for path in ("/kpi?ligne=L9", "/kpi?mois=abc", "/kpi?mois=9",
+                     "/?ligne=L9"):
+            with self.assertRaises(urllib.error.HTTPError) as context:
+                self.get_json(path)
+            self.assertEqual(context.exception.code, 400, path)
+
+    def test_dashboard_filtre(self):
+        status, page = self.get_text("/?ligne=L4&mois=5")
+        self.assertEqual(status, 200)
+        self.assertIn('name="ligne"', page)
+        self.assertIn('name="mois"', page)
+        self.assertIn('value="L4" selected', page)
+        self.assertIn('value="5" selected', page)
+        self.assertIn("L4 · Ligne des Cimes · mai 2026", page)
+        self.assertIn("Lecture du périmètre filtré", page)
+        self.assertIn("Réinitialiser les filtres", page)
+
     def test_dashboard_html_contient_les_kpi(self):
         page = render_dashboard(compute_kpis(self.db))
         self.assertIn("Régularité à 5 minutes par ligne", page)
         self.assertIn("Ligne des Cimes", page)
         self.assertIn("<svg", page)
+        self.assertIn("Toutes les lignes", page)
+        self.assertIn("Tous les mois", page)
 
 
 if __name__ == "__main__":

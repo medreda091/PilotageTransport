@@ -2,13 +2,18 @@
 
 Endpoints :
 - GET /health               état du service
-- GET /kpi                  indicateurs globaux et insight principal
-- GET /kpi/lignes           régularité par ligne
-- GET /kpi/mois             évolution mensuelle
-- GET /kpi/causes           causes de retard et minutes perdues
+- GET /kpi?ligne=L4&mois=5  indicateurs du périmètre et insight
+- GET /kpi/lignes?mois=5    régularité par ligne (toutes les lignes)
+- GET /kpi/mois?ligne=L4    évolution mensuelle (tous les mois)
+- GET /kpi/causes?ligne=L4&mois=5
+                            causes de retard du périmètre
 - GET /circulations?ligne=L4&retard_min=15&limite=50
                             circulations filtrées, plus en retard d'abord
-- GET /                    tableau de bord HTML
+- GET /?ligne=L4&mois=5    tableau de bord HTML, filtrable par ligne/mois
+
+``ligne`` est un code de ligne (L1 à L6), ``mois`` un numéro de mois
+présent dans les données (1 à 6) ; les deux sont facultatifs et se
+combinent. Une valeur inconnue renvoie un 400 motivé.
 """
 
 from __future__ import annotations
@@ -69,32 +74,55 @@ def make_handler(db_path: str | Path):
             params = parse_qs(parsed.query)
             kpis = None
 
+            def parse_filters():
+                """(ligne, mois) depuis la query, ou lève ValueError."""
+                line = params.get("ligne", [""])[0].strip().upper() or None
+                raw_month = params.get("mois", [""])[0].strip()
+                if not raw_month:
+                    return line, None
+                try:
+                    return line, int(raw_month)
+                except ValueError:
+                    raise ValueError(
+                        "mois doit être un entier (ex. mois=5 pour mai)"
+                    ) from None
+
             def get_kpis():
                 nonlocal kpis
                 if kpis is None:
-                    kpis = compute_kpis(db_path)
+                    line, month = parse_filters()
+                    kpis = compute_kpis(db_path, line=line, month=month)
                 return kpis
+
+            def send_kpis(build):
+                try:
+                    self._send(build(get_kpis()))
+                except ValueError as error:
+                    self._send({"erreur": str(error)}, status=400)
 
             if parsed.path == "/health":
                 self._send({"statut": "ok", "service": "PilotageTransport"})
             elif parsed.path == "/":
-                self._send(render_dashboard(get_kpis()), content_type="text/html")
+                try:
+                    page = render_dashboard(get_kpis())
+                except ValueError as error:
+                    self._send({"erreur": str(error)}, status=400)
+                else:
+                    self._send(page, content_type="text/html")
             elif parsed.path == "/kpi":
-                data = get_kpis()
-                self._send(
-                    {
-                        "global": data["global"],
-                        "pointe": data["pointe"],
-                        "creuse": data["creuse"],
-                        "insight": main_insight(data),
-                    }
-                )
+                send_kpis(lambda data: {
+                    "global": data["global"],
+                    "pointe": data["pointe"],
+                    "creuse": data["creuse"],
+                    "filtres": data["filtres"],
+                    "insight": main_insight(data),
+                })
             elif parsed.path == "/kpi/lignes":
-                self._send(get_kpis()["par_ligne"])
+                send_kpis(lambda data: data["par_ligne"])
             elif parsed.path == "/kpi/mois":
-                self._send(get_kpis()["par_mois"])
+                send_kpis(lambda data: data["par_mois"])
             elif parsed.path == "/kpi/causes":
-                self._send(get_kpis()["par_cause"])
+                send_kpis(lambda data: data["par_cause"])
             elif parsed.path == "/circulations":
                 line = params.get("ligne", [None])[0]
                 try:

@@ -26,15 +26,46 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
   th { color: #6b7280; font-weight: 600; }
   footer { color: #6b7280; font-size: 13px; text-align: center; }
+  .filtres form { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+  .filtres label { display: flex; flex-direction: column; gap: 5px;
+                    font-size: 13px; color: #6b7280; font-weight: 600; }
+  .filtres select { font-size: 15px; padding: 8px 10px; border-radius: 8px;
+                     border: 1px solid #d1d5db; background: #fff; color: #1f2937; }
+  .filtres button { font-size: 15px; padding: 9px 18px; border: 0;
+                     border-radius: 8px; background: #0f766e; color: #fff;
+                     font-weight: 600; cursor: pointer; }
+  .reinitialiser { color: #115e59; font-size: 14px; padding-bottom: 10px; }
+  .perimetre { color: #6b7280; font-size: 13px; line-height: 1.5;
+                margin: 14px 0 0; }
+  tr.selectionnee td { background: #fef2f2; font-weight: 600; }
 </style>
 </head>
 <body>
 <header>
   <h1>PilotageTransport — régularité du réseau Horizon</h1>
-  <p>Janvier à juin 2026 · 26 440 circulations
-     analysées · données de démonstration simulées</p>
+  <p>Tout le réseau, janvier 2026 à juin 2026 · 26 440
+     circulations analysées · données de démonstration simulées</p>
 </header>
 <main>
+  
+  <section class="filtres">
+    <form method="get" action="/">
+      <label>Ligne
+        <select name="ligne"><option value="">Toutes les lignes</option><option value="L1">L1 · Ligne du Littoral</option><option value="L2">L2 · Ligne du Sud</option><option value="L3">L3 · Ligne de l&#x27;Est</option><option value="L4">L4 · Ligne des Cimes</option><option value="L5">L5 · Ligne du Nord</option><option value="L6">L6 · Ligne de l&#x27;Ouest</option></select>
+      </label>
+      <label>Mois
+        <select name="mois"><option value="">Tous les mois</option><option value="1">janvier 2026</option><option value="2">février 2026</option><option value="3">mars 2026</option><option value="4">avril 2026</option><option value="5">mai 2026</option><option value="6">juin 2026</option></select>
+      </label>
+      <button type="submit">Filtrer</button>
+      
+    </form>
+    <p class="perimetre">Périmètre affiché : <strong>Tout le réseau, janvier 2026 à juin 2026</strong>
+       · 26 440 circulations. Les cartes, les
+       causes et les gares portent sur ce périmètre ; la comparaison par
+       ligne et l'évolution mensuelle gardent l'ensemble pour situer le
+       périmètre (ligne ou mois choisi en rouge).</p>
+  </section>
+
   <div class="cartes"><div class="carte"><div class="valeur">68,6 %</div><div class="libelle">Régularité à 5 min</div></div><div class="carte"><div class="valeur">45,1 %</div><div class="libelle">À l'heure (≤ 1 min)</div></div><div class="carte"><div class="valeur">5,9 min</div><div class="libelle">Retard moyen</div></div><div class="carte"><div class="valeur">25 min</div><div class="libelle">Retard p95</div></div><div class="carte"><div class="valeur">2,03 %</div><div class="libelle">Suppressions</div></div><div class="carte"><div class="valeur">7 186 795</div><div class="libelle">Voyageurs transportés</div></div></div>
 
   <section>

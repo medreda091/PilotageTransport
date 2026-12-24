@@ -47,7 +47,84 @@ def _regularity(rows: list[tuple]) -> dict:
     }
 
 
-def compute_kpis(db_path: str | Path) -> dict:
+def _tuples(rows):
+    return [(r["delay_minutes"], r["cancelled"], r["passengers"]) for r in rows]
+
+
+def _by_line(facts):
+    result = []
+    for code in sorted({r["line_code"] for r in facts}):
+        rows = [r for r in facts if r["line_code"] == code]
+        result.append(
+            {"line_code": code, "line_name": rows[0]["line_name"],
+             **_regularity(_tuples(rows))}
+        )
+    result.sort(key=lambda item: item["regularite_5min_pct"])
+    return result
+
+
+def _by_month(facts):
+    result = []
+    for month in sorted({r["month"] for r in facts}):
+        rows = [r for r in facts if r["month"] == month]
+        result.append(
+            {"month": month, "month_label": rows[0]["month_label"],
+             **_regularity(_tuples(rows))}
+        )
+    return result
+
+
+def _by_cause(facts):
+    causes = {}
+    for row in facts:
+        if not row["cause_label"]:
+            continue
+        entry = causes.setdefault(
+            row["cause_label"],
+            {"cause_label": row["cause_label"],
+             "cause_family": row["cause_family"],
+             "circulations_touchees": 0, "minutes_perdues": 0,
+             "suppressions": 0},
+        )
+        entry["circulations_touchees"] += 1
+        entry["minutes_perdues"] += row["delay_minutes"] or 0
+        entry["suppressions"] += row["cancelled"]
+    result = sorted(causes.values(), key=lambda c: -c["minutes_perdues"])
+    total_minutes = sum(c["minutes_perdues"] for c in result) or 1
+    for entry in result:
+        entry["part_minutes_pct"] = round(
+            100 * entry["minutes_perdues"] / total_minutes, 1
+        )
+    return result
+
+
+def _worst_stations(facts):
+    stations = {}
+    for row in facts:
+        if row["cancelled"] or (row["delay_minutes"] or 0) < 15:
+            continue
+        entry = stations.setdefault(
+            row["destination_name"],
+            {"station_name": row["destination_name"],
+             "arrivees_tres_en_retard": 0},
+        )
+        entry["arrivees_tres_en_retard"] += 1
+    return sorted(
+        stations.values(), key=lambda s: -s["arrivees_tres_en_retard"]
+    )[:5]
+
+
+def compute_kpis(db_path: str | Path, line: str | None = None,
+                 month: int | None = None) -> dict:
+    """Indicateurs du périmètre demandé, éventuellement filtré.
+
+    ``line`` est un code de ligne (ex. ``L4``), ``month`` un numéro de
+    mois présent dans les données (ex. ``5`` pour mai). Les cartes, les
+    causes, la pointe/creuse et les gares portent sur le périmètre
+    filtré ; la comparaison par ligne garde toutes les lignes (filtrées
+    par mois) et l'évolution mensuelle garde tous les mois (filtrés par
+    ligne), pour situer le périmètre dans l'ensemble.
+    """
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
     try:
@@ -63,86 +140,118 @@ def compute_kpis(db_path: str | Path) -> dict:
     finally:
         connection.close()
 
-    def tuples(rows):
-        return [(r["delay_minutes"], r["cancelled"], r["passengers"]) for r in rows]
-
-    overall = _regularity(tuples(facts))
-
-    by_line = []
-    for code in sorted({r["line_code"] for r in facts}):
-        rows = [r for r in facts if r["line_code"] == code]
-        by_line.append(
-            {"line_code": code, "line_name": rows[0]["line_name"], **_regularity(tuples(rows))}
+    lines = [
+        {"line_code": code,
+         "line_name": next(r["line_name"] for r in facts
+                           if r["line_code"] == code)}
+        for code in sorted({r["line_code"] for r in facts})
+    ]
+    months = [
+        {"month": m,
+         "month_label": next(r["month_label"] for r in facts if r["month"] == m)}
+        for m in sorted({r["month"] for r in facts})
+    ]
+    if line is not None and line not in {item["line_code"] for item in lines}:
+        raise ValueError(
+            f"ligne inconnue : {line} "
+            f"(lignes disponibles : {', '.join(i['line_code'] for i in lines)})"
         )
-    by_line.sort(key=lambda item: item["regularite_5min_pct"])
-
-    by_month = []
-    for month in sorted({r["month"] for r in facts}):
-        rows = [r for r in facts if r["month"] == month]
-        by_month.append(
-            {"month": month, "month_label": rows[0]["month_label"],
-             **_regularity(tuples(rows))}
+    if month is not None and month not in {item["month"] for item in months}:
+        raise ValueError(
+            f"mois inconnu : {month} "
+            f"(mois disponibles : {', '.join(str(i['month']) for i in months)})"
         )
 
-    # La ligne la plus fragile, avant / après le début de sa dégradation,
-    # pour chiffrer l'insight principal du semestre.
-    worst = by_line[0]
+    def filtered(rows, keep_line=True, keep_month=True):
+        return [
+            r for r in rows
+            if (not keep_line or line is None or r["line_code"] == line)
+            and (not keep_month or month is None or r["month"] == month)
+        ]
+
+    scope = filtered(facts)
+    if not scope:
+        raise ValueError("aucune circulation sur le périmètre demandé")
+
+    by_line = _by_line(filtered(facts, keep_line=False))
+    by_month = _by_month(filtered(facts, keep_month=False))
+
+    # La ligne la plus fragile du semestre entier, avant / après le début
+    # de sa dégradation, pour chiffrer l'insight principal.
+    all_lines = _by_line(facts)
+    worst = all_lines[0]
     worst_rows = [r for r in facts if r["line_code"] == worst["line_code"]]
-    before = _regularity(tuples([r for r in worst_rows if r["month"] <= 3]))
-    after = _regularity(tuples([r for r in worst_rows if r["month"] >= 4]))
+    before = _regularity(_tuples([r for r in worst_rows if r["month"] <= 3]))
+    after = _regularity(_tuples([r for r in worst_rows if r["month"] >= 4]))
 
-    causes = {}
-    for row in facts:
-        if not row["cause_label"]:
-            continue
-        entry = causes.setdefault(
-            row["cause_label"],
-            {"cause_label": row["cause_label"], "cause_family": row["cause_family"],
-             "circulations_touchees": 0, "minutes_perdues": 0, "suppressions": 0},
-        )
-        entry["circulations_touchees"] += 1
-        entry["minutes_perdues"] += row["delay_minutes"] or 0
-        entry["suppressions"] += row["cancelled"]
-    by_cause = sorted(causes.values(), key=lambda c: -c["minutes_perdues"])
-    total_minutes = sum(c["minutes_perdues"] for c in by_cause) or 1
-    for entry in by_cause:
-        entry["part_minutes_pct"] = round(100 * entry["minutes_perdues"] / total_minutes, 1)
-
-    peak = _regularity(tuples([r for r in facts if r["is_peak"]]))
-    off_peak = _regularity(tuples([r for r in facts if not r["is_peak"]]))
-
-    stations = {}
-    for row in facts:
-        if row["cancelled"] or (row["delay_minutes"] or 0) < 15:
-            continue
-        entry = stations.setdefault(
-            row["destination_name"],
-            {"station_name": row["destination_name"], "arrivees_tres_en_retard": 0},
-        )
-        entry["arrivees_tres_en_retard"] += 1
-    worst_stations = sorted(
-        stations.values(), key=lambda s: -s["arrivees_tres_en_retard"]
-    )[:5]
+    line_name = next(
+        (i["line_name"] for i in lines if i["line_code"] == line), None
+    )
+    month_label = next(
+        (i["month_label"] for i in months if i["month"] == month), None
+    )
+    scope_parts = []
+    if line:
+        scope_parts.append(f"{line} · {line_name}")
+    if month:
+        scope_parts.append(month_label)
+    scope_label = (
+        " · ".join(scope_parts) if scope_parts
+        else f"Tout le réseau, {months[0]['month_label']} à {months[-1]['month_label']}"
+    )
 
     return {
-        "global": overall,
+        "global": _regularity(_tuples(scope)),
+        "global_reseau": _regularity(_tuples(facts)),
         "par_ligne": by_line,
         "par_mois": by_month,
-        "par_cause": by_cause,
-        "pointe": peak,
-        "creuse": off_peak,
-        "gares_les_plus_touchees": worst_stations,
+        "par_cause": _by_cause(scope),
+        "pointe": _regularity(_tuples([r for r in scope if r["is_peak"]])),
+        "creuse": _regularity(_tuples([r for r in scope if not r["is_peak"]])),
+        "gares_les_plus_touchees": _worst_stations(scope),
         "ligne_la_plus_fragile": {
             "line_code": worst["line_code"],
             "line_name": worst["line_name"],
             "janvier_mars": before,
             "avril_juin": after,
         },
+        "filtres": {
+            "ligne": line,
+            "ligne_libelle": line_name,
+            "mois": month,
+            "mois_libelle": month_label,
+            "perimetre": scope_label,
+            "lignes_disponibles": lines,
+            "mois_disponibles": months,
+        },
     }
 
 
 def main_insight(kpis: dict) -> str:
     """Phrase d'interprétation principale, entièrement chiffrée."""
+    filters = kpis.get("filtres") or {}
+    if filters.get("ligne") or filters.get("mois"):
+        scope = kpis["global"]
+        network = kpis["global_reseau"]
+        gap = scope["regularite_5min_pct"] - network["regularite_5min_pct"]
+        direction = "au-dessus" if gap >= 0 else "en dessous"
+        text = (
+            f"Sur le périmètre {filters['perimetre']}, la régularité à "
+            f"5 minutes est de {scope['regularite_5min_pct']:.1f} %, soit "
+            f"{abs(gap):.1f} {'point' if abs(gap) < 2 else 'points'} "
+            f"{direction} du réseau entier sur le "
+            f"semestre ({network['regularite_5min_pct']:.1f} %). Retard "
+            f"moyen {scope['retard_moyen_min']:.1f} min, suppressions "
+            f"{scope['taux_suppression_pct']:.2f} %."
+        )
+        if kpis["par_cause"]:
+            top = kpis["par_cause"][0]
+            text += (
+                f" Cause dominante sur ce périmètre : "
+                f"« {top['cause_label']} » avec "
+                f"{top['part_minutes_pct']:.1f} % des minutes perdues."
+            )
+        return text
     fragile = kpis["ligne_la_plus_fragile"]
     before, after = fragile["janvier_mars"], fragile["avril_juin"]
     top_cause = kpis["par_cause"][0]

@@ -2,7 +2,8 @@
 
 Aucune dépendance JavaScript : les graphiques sont dessinés en SVG côté
 Python, la page s'ouvre telle quelle dans un navigateur et peut être
-partagée ou imprimée. Un aperçu PNG est aussi produit pour la présentation
+partagée ou imprimée. Servie par l'API, elle se filtre par ligne
+et par mois (``/?ligne=L4&mois=5``). Un aperçu PNG est aussi produit pour la présentation
 du projet.
 """
 
@@ -25,7 +26,7 @@ def _fmt(value: float, digits: int = 1) -> str:
     return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
 
 
-def _bar_chart(items: list[tuple[str, float]], max_value: float, color: str,
+def _bar_chart(items: list[tuple], max_value: float, color: str,
                unit: str = " %") -> str:
     """Barres horizontales SVG avec libellés et valeurs."""
     row_height, label_width, chart_width = 30, 210, 420
@@ -34,14 +35,16 @@ def _bar_chart(items: list[tuple[str, float]], max_value: float, color: str,
         f'<svg viewBox="0 0 {label_width + chart_width + 70} {height}" '
         f'role="img" style="width:100%;height:auto">'
     ]
-    for index, (label, value) in enumerate(items):
+    for index, item in enumerate(items):
+        label, value = item[0], item[1]
+        bar_color = item[2] if len(item) > 2 else color
         y = index * row_height + 6
         width = chart_width * value / max_value if max_value else 0
         parts.append(
             f'<text x="{label_width - 10}" y="{y + 15}" text-anchor="end" '
             f'font-size="13" fill="{INK}">{html.escape(label)}</text>'
             f'<rect x="{label_width}" y="{y}" width="{width:.0f}" height="18" '
-            f'rx="4" fill="{color}"/>'
+            f'rx="4" fill="{bar_color}"/>'
             f'<text x="{label_width + width + 8:.0f}" y="{y + 15}" '
             f'font-size="13" font-weight="600" fill="{INK}">'
             f'{_fmt(value)}{unit}</text>'
@@ -50,12 +53,15 @@ def _bar_chart(items: list[tuple[str, float]], max_value: float, color: str,
     return "".join(parts)
 
 
-def _line_chart(points: list[tuple[str, float]], color: str) -> str:
+def _line_chart(points: list[tuple[str, float]], color: str,
+                highlight: int | None = None) -> str:
     """Courbe mensuelle SVG avec points et valeurs."""
     width, height, pad = 700, 240, 46
     values = [value for _label, value in points]
     low, high = min(values) - 2, max(values) + 2
     step = (width - 2 * pad) / max(1, len(points) - 1)
+    if len(points) == 1:
+        pad = width // 2
 
     def xy(index: int, value: float) -> tuple[float, float]:
         x = pad + index * step
@@ -84,6 +90,11 @@ def _line_chart(points: list[tuple[str, float]], color: str) -> str:
 
 def render_dashboard(kpis: dict) -> str:
     global_kpi = kpis["global"]
+    filters = kpis.get("filtres") or {}
+    selected_line = filters.get("ligne")
+    selected_month = filters.get("mois")
+    scope_label = filters.get("perimetre", "Tout le réseau, tout le semestre")
+    filtered = bool(selected_line or selected_month)
     cards = [
         ("Régularité à 5 min", f"{_fmt(global_kpi['regularite_5min_pct'])} %"),
         ("À l'heure (≤ 1 min)", f"{_fmt(global_kpi['a_l_heure_pct'])} %"),
@@ -99,23 +110,29 @@ def render_dashboard(kpis: dict) -> str:
     )
 
     lines_chart = _bar_chart(
-        [(f"{l['line_code']} · {l['line_name']}", l["regularite_5min_pct"])
+        [(f"{l['line_code']} · {l['line_name']}", l["regularite_5min_pct"],
+          RED if l["line_code"] == selected_line else TEAL)
          for l in kpis["par_ligne"]],
         max_value=100, color=TEAL,
     )
     causes_chart = _bar_chart(
         [(c["cause_label"], c["part_minutes_pct"]) for c in kpis["par_cause"]],
-        max_value=max(c["part_minutes_pct"] for c in kpis["par_cause"]),
+        max_value=max((c["part_minutes_pct"] for c in kpis["par_cause"]),
+                      default=1),
         color=AMBER,
+    ) if kpis["par_cause"] else "<p>Aucune cause de retard sur ce périmètre.</p>"
+    highlight = next(
+        (i for i, m in enumerate(kpis["par_mois"]) if m["month"] == selected_month),
+        None,
     )
     monthly_chart = _line_chart(
         [(m["month_label"].split()[0][:4] + ".", m["regularite_5min_pct"])
          for m in kpis["par_mois"]],
-        color=TEAL_DARK,
+        color=TEAL_DARK, highlight=highlight,
     )
 
     line_rows = "".join(
-        "<tr>"
+        f'<tr class="selectionnee">' if l["line_code"] == selected_line else "<tr>"
         f"<td>{l['line_code']} · {html.escape(l['line_name'])}</td>"
         f"<td>{_fmt(l['circulations'], 0)}</td>"
         f"<td>{_fmt(l['regularite_5min_pct'])} %</td>"
@@ -125,6 +142,45 @@ def render_dashboard(kpis: dict) -> str:
         f"<td>{_fmt(l['voyageurs'], 0)}</td>"
         "</tr>"
         for l in kpis["par_ligne"]
+    )
+    line_options = '<option value="">Toutes les lignes</option>' + "".join(
+        f'<option value="{item["line_code"]}"'
+        f'{" selected" if item["line_code"] == selected_line else ""}>'
+        f'{item["line_code"]} · {html.escape(item["line_name"])}</option>'
+        for item in filters.get("lignes_disponibles", [])
+    )
+    month_options = '<option value="">Tous les mois</option>' + "".join(
+        f'<option value="{item["month"]}"'
+        f'{" selected" if item["month"] == selected_month else ""}>'
+        f'{html.escape(item["month_label"])}</option>'
+        for item in filters.get("mois_disponibles", [])
+    )
+    reset_link = (
+        '<a class="reinitialiser" href="/">Réinitialiser les filtres</a>'
+        if filtered else ""
+    )
+    filters_html = f"""
+  <section class="filtres">
+    <form method="get" action="/">
+      <label>Ligne
+        <select name="ligne">{line_options}</select>
+      </label>
+      <label>Mois
+        <select name="mois">{month_options}</select>
+      </label>
+      <button type="submit">Filtrer</button>
+      {reset_link}
+    </form>
+    <p class="perimetre">Périmètre affiché : <strong>{html.escape(scope_label)}</strong>
+       · {_fmt(global_kpi['circulations'], 0)} circulations. Les cartes, les
+       causes et les gares portent sur ce périmètre ; la comparaison par
+       ligne et l'évolution mensuelle gardent l'ensemble pour situer le
+       périmètre (ligne ou mois choisi en rouge).</p>
+  </section>
+"""
+    insight_title = (
+        "Lecture du périmètre filtré" if filtered
+        else "Le point de vigilance du semestre"
     )
     station_rows = "".join(
         f"<tr><td>{html.escape(s['station_name'])}</td>"
@@ -160,19 +216,32 @@ def render_dashboard(kpis: dict) -> str:
   th, td {{ text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }}
   th {{ color: {MUTED}; font-weight: 600; }}
   footer {{ color: {MUTED}; font-size: 13px; text-align: center; }}
+  .filtres form {{ display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }}
+  .filtres label {{ display: flex; flex-direction: column; gap: 5px;
+                    font-size: 13px; color: {MUTED}; font-weight: 600; }}
+  .filtres select {{ font-size: 15px; padding: 8px 10px; border-radius: 8px;
+                     border: 1px solid #d1d5db; background: #fff; color: {INK}; }}
+  .filtres button {{ font-size: 15px; padding: 9px 18px; border: 0;
+                     border-radius: 8px; background: {TEAL}; color: #fff;
+                     font-weight: 600; cursor: pointer; }}
+  .reinitialiser {{ color: {TEAL_DARK}; font-size: 14px; padding-bottom: 10px; }}
+  .perimetre {{ color: {MUTED}; font-size: 13px; line-height: 1.5;
+                margin: 14px 0 0; }}
+  tr.selectionnee td {{ background: #fef2f2; font-weight: 600; }}
 </style>
 </head>
 <body>
 <header>
   <h1>PilotageTransport — régularité du réseau Horizon</h1>
-  <p>Janvier à juin 2026 · {_fmt(global_kpi['circulations'], 0)} circulations
-     analysées · données de démonstration simulées</p>
+  <p>{html.escape(scope_label)} · {_fmt(global_kpi['circulations'], 0)}
+     circulations analysées · données de démonstration simulées</p>
 </header>
 <main>
+  {filters_html}
   <div class="cartes">{cards_html}</div>
 
   <section>
-    <h2>Le point de vigilance du semestre</h2>
+    <h2>{insight_title}</h2>
     <p class="insight">{html.escape(main_insight(kpis))}</p>
     <p>En heure de pointe, la régularité tombe à
        {_fmt(kpis['pointe']['regularite_5min_pct'])} %, contre
@@ -221,8 +290,10 @@ def render_dashboard(kpis: dict) -> str:
 """
 
 
-def write_dashboard(db_path: str | Path, output: str | Path) -> Path:
-    kpis = compute_kpis(db_path)
+def write_dashboard(db_path: str | Path, output: str | Path,
+                    line: str | None = None,
+                    month: int | None = None) -> Path:
+    kpis = compute_kpis(db_path, line=line, month=month)
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(render_dashboard(kpis), encoding="utf-8")
