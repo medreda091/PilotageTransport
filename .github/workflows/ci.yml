@@ -55,6 +55,16 @@ jobs:
           exit 1
       - name: Vérifier les KPI exposés
         run: curl -sf http://127.0.0.1:8000/kpi | grep -q regularite_5min_pct
+      - name: Vérifier les filtres par ligne et par mois
+        run: |
+          curl -sf "http://127.0.0.1:8000/kpi?ligne=L4&mois=5" \
+            | grep -q '"perimetre": "L4'
+          curl -sf "http://127.0.0.1:8000/?ligne=L4&mois=5" \
+            | grep -q "Lecture du périmètre filtré"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/kpi?ligne=L9")
+          echo "ligne inconnue : HTTP $code"
+          test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
