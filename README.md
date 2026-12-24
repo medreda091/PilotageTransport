@@ -36,9 +36,15 @@ donnée réelle d'exploitant n'est utilisée.
   creuse, gares les plus touchées.
 - **Tableau de bord web** (`app/dashboard.py`) : page HTML autonome,
   graphiques SVG dessinés côté Python, aucune dépendance JavaScript.
+  Servie par l'application, elle se **filtre par ligne et par mois**
+  (`/?ligne=L4&mois=5`) : les cartes, les causes et les gares portent
+  sur le périmètre choisi, la comparaison par ligne et l'évolution
+  mensuelle gardent l'ensemble pour situer le périmètre (choix en
+  rouge), avec une lecture chiffrée de l'écart au réseau entier.
   Aperçu versionné dans `apercu/`.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
-  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes`,
+  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes` — tous filtrables par
+  `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, et le tableau de bord
   sur `/`.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
@@ -58,9 +64,9 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **38 tests automatisés** (unittest, bibliothèque standard) sur la
-  génération, l'ETL, les KPI, l'API, le tableau de bord, le chargement
-  PostgreSQL et l'export CSV.
+- **47 tests automatisés** (unittest, bibliothèque standard) sur la
+  génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
+  bord, le chargement PostgreSQL et l'export CSV.
 
 ## Indicateurs de la démonstration
 
@@ -75,6 +81,9 @@ printemps. Sa régularité à 5 minutes passe de 65,6 % (janvier-mars) à
 La cause dominante du réseau est « Travaux et limitation
 d'infrastructure » avec 22,0 % des minutes perdues. En heure de pointe,
 la régularité du réseau tombe à 63,3 %, contre 70,2 % en heure creuse.
+Le filtre du tableau de bord le montre en un coup d'œil : sur la seule
+Ligne des Cimes en mai 2026 (602 circulations), la régularité à
+5 minutes tombe à 48,0 %, soit 20,6 points sous le réseau entier.
 
 ## Lancement rapide
 
@@ -83,6 +92,7 @@ Sans rien installer d'autre que Python 3.12 :
 ```bash
 python3 -m app.main
 # tableau de bord et API sur http://127.0.0.1:8000
+# filtré par ligne et par mois : http://127.0.0.1:8000/?ligne=L4&mois=5
 ```
 
 Avec Docker Compose (application + PostgreSQL chargé automatiquement,
@@ -114,7 +124,7 @@ app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             38 tests unittest
+tests/             47 tests unittest
 ```
 
 ## Feuille de route
@@ -124,8 +134,10 @@ Le projet avance par commits quotidiens, une brique à la fois :
 - **Semaine 1** : ~~chargement des faits dans PostgreSQL depuis le
   pipeline~~ (fait le 22/12 : chargement idempotent vérifié par la CI),
   ~~export CSV du modèle en étoile pour Power BI~~ (fait le 23/12 :
-  cinq CSV + manifeste, volumes réconciliés avec les KPI), filtres du
-  tableau de bord par ligne et par mois.
+  cinq CSV + manifeste, volumes réconciliés avec les KPI), ~~filtres du
+  tableau de bord par ligne et par mois~~ (fait le 24/12 : périmètre
+  ligne/mois dans le tableau de bord et l'API, lecture de l'écart au
+  réseau, 47 tests).
 - **Semaine 2** : ingestion d'un flux temps réel simulé (circulations du
   jour rejouées minute par minute), alertes de seuil sur la régularité
   horaire, journal des incidents.
