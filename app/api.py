@@ -9,11 +9,18 @@ Endpoints :
                             causes de retard du périmètre
 - GET /circulations?ligne=L4&retard_min=15&limite=50
                             circulations filtrées, plus en retard d'abord
+- GET /flux?jour=2026-06-17&heure=18:30
+                            état du réseau après rejeu minute par minute
+                            du flux simulé de la journée, à l'heure dite
+- GET /flux/evenements?jour=2026-06-17&heure=18:30&limite=20
+                            derniers événements reçus à l'heure simulée
 - GET /?ligne=L4&mois=5    tableau de bord HTML, filtrable par ligne/mois
 
 ``ligne`` est un code de ligne (L1 à L6), ``mois`` un numéro de mois
 présent dans les données (1 à 6) ; les deux sont facultatifs et se
-combinent. Une valeur inconnue renvoie un 400 motivé.
+combinent. ``jour`` (AAAA-MM-JJ) et ``heure`` (HH:MM) pilotent le flux
+simulé ; sans eux, dernière journée des données à 18 h 30. Une valeur
+inconnue renvoie un 400 motivé.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app.dashboard import render_dashboard
 from app.kpi import compute_kpis, main_insight
+from app.realtime import DEFAULT_CLOCK, received_events, snapshot
 
 
 def list_circulations(db_path: str | Path, line: str | None = None,
@@ -133,6 +141,22 @@ def make_handler(db_path: str | Path):
                                status=400)
                     return
                 self._send(list_circulations(db_path, line, min_delay, limit))
+            elif parsed.path in ("/flux", "/flux/evenements"):
+                day = params.get("jour", [None])[0] or None
+                clock = params.get("heure", [DEFAULT_CLOCK])[0] or DEFAULT_CLOCK
+                try:
+                    if parsed.path == "/flux":
+                        self._send(snapshot(db_path, day, clock))
+                    else:
+                        try:
+                            limit = int(params.get("limite", ["50"])[0])
+                        except ValueError:
+                            raise ValueError(
+                                "limite doit être un entier"
+                            ) from None
+                        self._send(received_events(db_path, day, clock, limit))
+                except ValueError as error:
+                    self._send({"erreur": str(error)}, status=400)
             else:
                 self._send({"erreur": "route inconnue"}, status=404)
 
