@@ -45,8 +45,17 @@ donnée réelle d'exploitant n'est utilisée.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
   `/kpi/lignes`, `/kpi/mois`, `/kpi/causes` — tous filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
-  `/circulations?ligne=L4&retard_min=15&limite=50`, et le tableau de bord
-  sur `/`.
+  `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
+  `/flux` et `/flux/evenements`, et le tableau de bord sur `/`.
+- **Flux temps réel simulé** (`app/realtime.py`) : une journée de
+  circulations rejouée minute par minute dans l'ordre chronologique
+  (arrivée réelle pour une circulation assurée, départ prévu pour une
+  suppression annoncée), ingérée événement par événement dans un état
+  courant. À l'heure simulée choisie : régularité depuis le début du
+  service, suppressions, arrivées très en retard, détail par ligne et
+  derniers événements reçus — mêmes définitions que les KPI de
+  l'historique. En ligne de commande ou via
+  `/flux?jour=2026-06-17&heure=18:30`.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -64,9 +73,9 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **47 tests automatisés** (unittest, bibliothèque standard) sur la
+- **60 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
-  bord, le chargement PostgreSQL et l'export CSV.
+  bord, le chargement PostgreSQL, l'export CSV et le flux simulé.
 
 ## Indicateurs de la démonstration
 
@@ -84,6 +93,10 @@ la régularité du réseau tombe à 63,3 %, contre 70,2 % en heure creuse.
 Le filtre du tableau de bord le montre en un coup d'œil : sur la seule
 Ligne des Cimes en mai 2026 (602 circulations), la régularité à
 5 minutes tombe à 48,0 %, soit 20,6 points sous le réseau entier.
+Le flux simulé montre une journée côté régulation : le 17 juin 2026,
+la journée la plus dégradée du semestre, à 18 h 30 le réseau est à
+46,2 % de régularité sur 111 événements reçus (5 suppressions,
+25 arrivées à 15 minutes et plus), et la Ligne des Cimes à 28,6 %.
 
 ## Lancement rapide
 
@@ -106,6 +119,8 @@ Pipeline et tableau de bord seuls :
 
 ```bash
 python3 -m app.etl        # génération + chargement + rapport qualité
+python3 -m app.realtime --jour 2026-06-17 --heure 18:30  # état du réseau simulé
+python3 -m app.realtime --jour 2026-06-17 --rejouer      # la journée heure par heure
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -119,12 +134,13 @@ app/etl.py         nettoyage, contrôles qualité, modèle en étoile
 app/postgres_loader.py  chargement du modèle en étoile dans PostgreSQL
 app/export_csv.py  export CSV du modèle en étoile pour Power BI
 app/kpi.py         définitions et calcul des indicateurs
+app/realtime.py    flux temps réel simulé, rejeu minute par minute
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             47 tests unittest
+tests/             60 tests unittest
 ```
 
 ## Feuille de route
@@ -138,9 +154,10 @@ Le projet avance par commits quotidiens, une brique à la fois :
   tableau de bord par ligne et par mois~~ (fait le 24/12 : périmètre
   ligne/mois dans le tableau de bord et l'API, lecture de l'écart au
   réseau, 47 tests).
-- **Semaine 2** : ingestion d'un flux temps réel simulé (circulations du
-  jour rejouées minute par minute), alertes de seuil sur la régularité
-  horaire, journal des incidents.
+- **Semaine 2** : ~~ingestion d'un flux temps réel simulé~~ (fait le
+  25/12 : rejeu minute par minute d'une journée, état du réseau à
+  l'heure simulée dans l'API et en ligne de commande, 60 tests),
+  alertes de seuil sur la régularité horaire, journal des incidents.
 - **Semaine 3** : carte du réseau en SVG avec état des lignes, classement
   des gares par retard moyen, comparaison semaine à semaine.
 - **Semaine 4** : prévisions simples de retard par ligne et par tranche
