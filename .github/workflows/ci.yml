@@ -38,6 +38,12 @@ jobs:
           assert faits > 20000, faits
           assert lignes == 6, lignes
           PY
+      - name: Vérifier le rejeu du flux temps réel simulé
+        run: |
+          python -m app.realtime --jour 2026-06-17 --heure 18:30 \
+            | grep -q "111 événements reçus"
+          python -m app.realtime --jour 2026-06-17 --rejouer \
+            | grep -q "23:00"
 
   docker:
     runs-on: ubuntu-latest
@@ -64,6 +70,16 @@ jobs:
           code=$(curl -s -o /dev/null -w "%{http_code}" \
             "http://127.0.0.1:8000/kpi?ligne=L9")
           echo "ligne inconnue : HTTP $code"
+          test "$code" = "400"
+      - name: Vérifier le flux temps réel simulé
+        run: |
+          curl -sf "http://127.0.0.1:8000/flux?jour=2026-06-17&heure=18:30" \
+            | grep -q '"evenements_recus": 111'
+          curl -sf "http://127.0.0.1:8000/flux/evenements?jour=2026-06-17&heure=12:00&limite=3" \
+            | grep -q '"type":'
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/flux?jour=2026-07-01")
+          echo "jour hors données : HTTP $code"
           test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
