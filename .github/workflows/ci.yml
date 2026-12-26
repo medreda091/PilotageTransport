@@ -44,6 +44,12 @@ jobs:
             | grep -q "111 événements reçus"
           python -m app.realtime --jour 2026-06-17 --rejouer \
             | grep -q "23:00"
+      - name: Vérifier les alertes de régularité
+        run: |
+          python -m app.alerts --jour 2026-06-17 --heure 18:30 \
+            | grep -q "Alertes déclenchées depuis le début du service : 14"
+          python -m app.alerts --jour 2026-06-17 --heure 09:00 \
+            | grep -q "Réseau entier : 35,0 %"
 
   docker:
     runs-on: ubuntu-latest
@@ -81,6 +87,12 @@ jobs:
             "http://127.0.0.1:8000/flux?jour=2026-07-01")
           echo "jour hors données : HTTP $code"
           test "$code" = "400"
+      - name: Vérifier les alertes de régularité dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/flux/alertes?jour=2026-06-17&heure=18:30" \
+            | grep -q '"perimetre": "reseau"'
+          curl -sf "http://127.0.0.1:8000/flux/alertes?jour=2026-06-17&heure=18:30" \
+            | grep -q '"niveau": "critique"'
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
