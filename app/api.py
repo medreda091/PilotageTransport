@@ -14,6 +14,10 @@ Endpoints :
                             du flux simulé de la journée, à l'heure dite
 - GET /flux/evenements?jour=2026-06-17&heure=18:30&limite=20
                             derniers événements reçus à l'heure simulée
+- GET /flux/alertes?jour=2026-06-17&heure=18:30
+                            alertes de seuil sur la régularité horaire
+                            (vigilance sous 60 %, critique sous 50 %,
+                            fenêtre glissante de trois heures)
 - GET /?ligne=L4&mois=5    tableau de bord HTML, filtrable par ligne/mois
 
 ``ligne`` est un code de ligne (L1 à L6), ``mois`` un numéro de mois
@@ -31,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from app.alerts import alerts_snapshot
 from app.dashboard import render_dashboard
 from app.kpi import compute_kpis, main_insight
 from app.realtime import DEFAULT_CLOCK, received_events, snapshot
@@ -141,12 +146,14 @@ def make_handler(db_path: str | Path):
                                status=400)
                     return
                 self._send(list_circulations(db_path, line, min_delay, limit))
-            elif parsed.path in ("/flux", "/flux/evenements"):
+            elif parsed.path in ("/flux", "/flux/evenements", "/flux/alertes"):
                 day = params.get("jour", [None])[0] or None
                 clock = params.get("heure", [DEFAULT_CLOCK])[0] or DEFAULT_CLOCK
                 try:
                     if parsed.path == "/flux":
                         self._send(snapshot(db_path, day, clock))
+                    elif parsed.path == "/flux/alertes":
+                        self._send(alerts_snapshot(db_path, day, clock))
                     else:
                         try:
                             limit = int(params.get("limite", ["50"])[0])
