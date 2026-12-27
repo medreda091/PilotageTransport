@@ -50,6 +50,12 @@ jobs:
             | grep -q "Alertes déclenchées depuis le début du service : 14"
           python -m app.alerts --jour 2026-06-17 --heure 09:00 \
             | grep -q "Réseau entier : 35,0 %"
+      - name: Vérifier le journal des incidents
+        run: |
+          python -m app.incidents --jour 2026-06-17 --heure 18:30 \
+            | grep -q "21 (3 en cours, 18 clos), 30 circulations touchées"
+          python -m app.incidents --jour 2026-06-17 --heure 18:30 \
+            | grep -q "INC-20260617-21"
 
   docker:
     runs-on: ubuntu-latest
@@ -93,6 +99,12 @@ jobs:
             | grep -q '"perimetre": "reseau"'
           curl -sf "http://127.0.0.1:8000/flux/alertes?jour=2026-06-17&heure=18:30" \
             | grep -q '"niveau": "critique"'
+      - name: Vérifier le journal des incidents dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/flux/incidents?jour=2026-06-17&heure=18:30" \
+            | grep -q '"incidents": 21'
+          curl -sf "http://127.0.0.1:8000/flux/incidents?jour=2026-06-17&heure=18:30" \
+            | grep -q '"statut": "en cours"'
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
