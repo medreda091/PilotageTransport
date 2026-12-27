@@ -46,8 +46,8 @@ donnée réelle d'exploitant n'est utilisée.
   `/kpi/lignes`, `/kpi/mois`, `/kpi/causes` — tous filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
-  `/flux`, `/flux/evenements` et `/flux/alertes`, et le tableau de bord
-  sur `/`.
+  `/flux`, `/flux/evenements`, `/flux/alertes` et `/flux/incidents`,
+  et le tableau de bord sur `/`.
 - **Flux temps réel simulé** (`app/realtime.py`) : une journée de
   circulations rejouée minute par minute dans l'ordre chronologique
   (arrivée réelle pour une circulation assurée, départ prévu pour une
@@ -65,6 +65,14 @@ donnée réelle d'exploitant n'est utilisée.
   répétée tant que la situation dure ; elle se résout quand la fenêtre
   repasse au-dessus de 60 %. En ligne de commande ou via
   `/flux/alertes?jour=2026-06-17&heure=18:30`.
+- **Journal des incidents** (`app/incidents.py`) : les événements
+  dégradés du flux (suppressions et arrivées à 15 minutes et plus)
+  d'une même ligne, séparés de 60 minutes au plus, sont regroupés en
+  un incident — identifiant déterministe, début et fin, gravité
+  (mineure, modérée, majeure), cause dominante en minutes perdues,
+  circulations et voyageurs touchés, statut en cours ou clos à
+  l'heure simulée. En ligne de commande ou via
+  `/flux/incidents?jour=2026-06-17&heure=18:30`.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -82,9 +90,10 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **70 tests automatisés** (unittest, bibliothèque standard) sur la
+- **79 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
-  bord, le chargement PostgreSQL, l'export CSV, le flux simulé et les alertes.
+  bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
+  alertes et le journal des incidents.
 
 ## Indicateurs de la démonstration
 
@@ -111,7 +120,13 @@ passe en critique dès 9 h (35,0 % sur 6 h-9 h), escalade à nouveau à
 13 h après un retour en vigilance, et à 18 h 30 quatre alertes sont
 encore actives (réseau et Ligne des Cimes en vigilance, Lignes de
 l'Est et du Nord en critique) sur 14 déclenchements depuis le début
-du service.
+du service. Le journal des incidents de cette même journée à 18 h 30
+compte 21 incidents (3 encore en cours), 30 circulations touchées et
+8 082 voyageurs touchés ; le plus gros épisode est celui de la Ligne
+de l'Ouest le matin (08 h 50-10 h 54, 4 circulations, retard maximal
+de 103 minutes), et l'incident encore ouvert en fin de pointe est
+celui de la Ligne de l'Ouest à 17 h 46 (deux suppressions, cause
+« Incident externe sur les voies »).
 
 ## Lancement rapide
 
@@ -137,6 +152,7 @@ python3 -m app.etl        # génération + chargement + rapport qualité
 python3 -m app.realtime --jour 2026-06-17 --heure 18:30  # état du réseau simulé
 python3 -m app.realtime --jour 2026-06-17 --rejouer      # la journée heure par heure
 python3 -m app.alerts --jour 2026-06-17 --heure 18:30    # alertes de régularité actives
+python3 -m app.incidents --jour 2026-06-17 --heure 18:30 # journal des incidents
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -152,12 +168,13 @@ app/export_csv.py  export CSV du modèle en étoile pour Power BI
 app/kpi.py         définitions et calcul des indicateurs
 app/realtime.py    flux temps réel simulé, rejeu minute par minute
 app/alerts.py      alertes de seuil sur la régularité horaire
+app/incidents.py   journal des incidents, épisodes dégradés par ligne
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             70 tests unittest
+tests/             79 tests unittest
 ```
 
 ## Feuille de route
@@ -177,8 +194,10 @@ Le projet avance par commits quotidiens, une brique à la fois :
   ~~alertes de seuil sur la régularité horaire~~ (fait le 26/12 :
   fenêtre glissante de trois heures évaluée chaque heure, vigilance
   sous 60 % et critique sous 50 % par réseau et par ligne, émission au
-  franchissement ou à l'escalade seulement, 70 tests), journal des
-  incidents.
+  franchissement ou à l'escalade seulement, 70 tests), ~~journal des
+  incidents~~ (fait le 27/12 : épisodes dégradés par ligne regroupés à
+  60 minutes d'écart, gravité, cause dominante, statut en cours ou
+  clos, 79 tests).
 - **Semaine 3** : carte du réseau en SVG avec état des lignes, classement
   des gares par retard moyen, comparaison semaine à semaine.
 - **Semaine 4** : prévisions simples de retard par ligne et par tranche
