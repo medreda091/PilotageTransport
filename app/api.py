@@ -23,6 +23,12 @@ Endpoints :
                             par ligne (suppressions et arrivées à
                             15 minutes et plus, regroupés à 60 minutes
                             d'écart au plus), gravité et statut
+- GET /flux/carte?jour=2026-06-17&heure=18:30
+                            état des six lignes du plan schématique
+                            (fluide, vigilance, critique, sans données)
+- GET /carte.svg?jour=2026-06-17&heure=18:30
+                            carte du réseau en SVG, coloriée par état
+                            des lignes à l'heure simulée
 - GET /?ligne=L4&mois=5    tableau de bord HTML, filtrable par ligne/mois
 
 ``ligne`` est un code de ligne (L1 à L6), ``mois`` un numéro de mois
@@ -44,6 +50,7 @@ from app.alerts import alerts_snapshot
 from app.dashboard import render_dashboard
 from app.incidents import incidents_snapshot
 from app.kpi import compute_kpis, main_insight
+from app.network_map import live_map_svg, network_map_snapshot
 from app.realtime import DEFAULT_CLOCK, received_events, snapshot
 
 
@@ -153,7 +160,8 @@ def make_handler(db_path: str | Path):
                     return
                 self._send(list_circulations(db_path, line, min_delay, limit))
             elif parsed.path in ("/flux", "/flux/evenements", "/flux/alertes",
-                                 "/flux/incidents"):
+                                 "/flux/incidents", "/flux/carte",
+                                 "/carte.svg"):
                 day = params.get("jour", [None])[0] or None
                 clock = params.get("heure", [DEFAULT_CLOCK])[0] or DEFAULT_CLOCK
                 try:
@@ -163,6 +171,11 @@ def make_handler(db_path: str | Path):
                         self._send(alerts_snapshot(db_path, day, clock))
                     elif parsed.path == "/flux/incidents":
                         self._send(incidents_snapshot(db_path, day, clock))
+                    elif parsed.path == "/flux/carte":
+                        self._send(network_map_snapshot(db_path, day, clock))
+                    elif parsed.path == "/carte.svg":
+                        self._send(live_map_svg(db_path, day, clock),
+                                   content_type="image/svg+xml")
                     else:
                         try:
                             limit = int(params.get("limite", ["50"])[0])

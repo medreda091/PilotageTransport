@@ -13,6 +13,7 @@ import html
 from pathlib import Path
 
 from app.kpi import compute_kpis, main_insight
+from app.network_map import render_network_map
 
 TEAL = "#0f766e"
 TEAL_DARK = "#115e59"
@@ -109,6 +110,17 @@ def render_dashboard(kpis: dict) -> str:
         for label, value in cards
     )
 
+    # Carte schématique coloriée par la régularité de chaque ligne sur
+    # le périmètre de comparaison (mois filtré, toutes les lignes).
+    network_map = render_network_map(
+        kpis["par_ligne"],
+        title="Carte du réseau Horizon",
+        subtitle=(
+            "Régularité à 5 minutes par ligne · "
+            + (f"mois filtré : {filters.get('mois_libelle')}"
+               if selected_month else "tout le semestre")
+        ),
+    )
     lines_chart = _bar_chart(
         [(f"{l['line_code']} · {l['line_name']}", l["regularite_5min_pct"],
           RED if l["line_code"] == selected_line else TEAL)
@@ -246,6 +258,17 @@ def render_dashboard(kpis: dict) -> str:
     <p>En heure de pointe, la régularité tombe à
        {_fmt(kpis['pointe']['regularite_5min_pct'])} %, contre
        {_fmt(kpis['creuse']['regularite_5min_pct'])} % en heure creuse.</p>
+  </section>
+
+  <section>
+    <h2>Carte du réseau, état des lignes</h2>
+    {network_map}
+    <p class="perimetre">Plan schématique (pas géographique) : chaque ligne
+       est coloriée selon sa régularité à 5 minutes, avec les seuils des
+       alertes — fluide à 60 % et plus, vigilance entre 50 et 60 %,
+       critique sous 50 %. Les gares en anneau double sont les
+       correspondances. La même carte, à l'heure simulée du flux, est
+       servie sur <code>/carte.svg?jour=2026-06-17&amp;heure=18:30</code>.</p>
   </section>
 
   <section>
