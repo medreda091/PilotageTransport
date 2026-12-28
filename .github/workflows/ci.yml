@@ -56,6 +56,13 @@ jobs:
             | grep -q "21 (3 en cours, 18 clos), 30 circulations touchées"
           python -m app.incidents --jour 2026-06-17 --heure 18:30 \
             | grep -q "INC-20260617-21"
+      - name: Vérifier la carte du réseau
+        run: |
+          python -m app.network_map --jour 2026-06-17 --heure 18:30 \
+            | grep -q "3 en vigilance, 3 critique(s)"
+          test -s apercu/carte-reseau.svg
+          grep -q "L4 · 28,6 %" apercu/carte-reseau.svg
+          grep -q "Carte du réseau, état des lignes" apercu/tableau-de-bord.html
 
   docker:
     runs-on: ubuntu-latest
@@ -105,6 +112,16 @@ jobs:
             | grep -q '"incidents": 21'
           curl -sf "http://127.0.0.1:8000/flux/incidents?jour=2026-06-17&heure=18:30" \
             | grep -q '"statut": "en cours"'
+      - name: Vérifier la carte du réseau dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/flux/carte?jour=2026-06-17&heure=18:30" \
+            | grep -q '"critiques": 3'
+          curl -sf "http://127.0.0.1:8000/carte.svg?jour=2026-06-17&heure=18:30" \
+            | grep -q "Valmont Centre"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/carte.svg?jour=2026-07-01")
+          echo "jour hors données : HTTP $code"
+          test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
