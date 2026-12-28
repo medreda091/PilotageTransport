@@ -41,13 +41,15 @@ donnée réelle d'exploitant n'est utilisée.
   sur le périmètre choisi, la comparaison par ligne et l'évolution
   mensuelle gardent l'ensemble pour situer le périmètre (choix en
   rouge), avec une lecture chiffrée de l'écart au réseau entier.
-  Aperçu versionné dans `apercu/`.
+  Elle contient aussi la **carte schématique du réseau** coloriée par
+  état des lignes sur le mois filtré. Aperçu versionné dans `apercu/`.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
   `/kpi/lignes`, `/kpi/mois`, `/kpi/causes` — tous filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
-  `/flux`, `/flux/evenements`, `/flux/alertes` et `/flux/incidents`,
-  et le tableau de bord sur `/`.
+  `/flux`, `/flux/evenements`, `/flux/alertes`, `/flux/incidents` et
+  `/flux/carte`, la carte du réseau en SVG sur `/carte.svg`, et le
+  tableau de bord sur `/`.
 - **Flux temps réel simulé** (`app/realtime.py`) : une journée de
   circulations rejouée minute par minute dans l'ordre chronologique
   (arrivée réelle pour une circulation assurée, départ prévu pour une
@@ -73,6 +75,15 @@ donnée réelle d'exploitant n'est utilisée.
   circulations et voyageurs touchés, statut en cours ou clos à
   l'heure simulée. En ligne de commande ou via
   `/flux/incidents?jour=2026-06-17&heure=18:30`.
+- **Carte du réseau** (`app/network_map.py`) : plan schématique des
+  6 lignes et 14 gares (correspondances en anneau double), chaque ligne
+  coloriée selon sa régularité à 5 minutes avec les seuils des alertes
+  — fluide à 60 % et plus, vigilance entre 50 et 60 %, critique sous
+  50 %, gris « sans données » sans circulation assurée. Même carte
+  pour le semestre ou le mois filtré dans le tableau de bord et pour
+  l'état du flux à l'heure simulée (`/carte.svg?jour=2026-06-17&heure=18:30`,
+  état détaillé sur `/flux/carte`), aperçu versionné dans
+  `apercu/carte-reseau.svg`.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -90,10 +101,10 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **79 tests automatisés** (unittest, bibliothèque standard) sur la
+- **93 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
-  alertes et le journal des incidents.
+  alertes, le journal des incidents et la carte du réseau.
 
 ## Indicateurs de la démonstration
 
@@ -126,7 +137,10 @@ compte 21 incidents (3 encore en cours), 30 circulations touchées et
 de l'Ouest le matin (08 h 50-10 h 54, 4 circulations, retard maximal
 de 103 minutes), et l'incident encore ouvert en fin de pointe est
 celui de la Ligne de l'Ouest à 17 h 46 (deux suppressions, cause
-« Incident externe sur les voies »).
+« Incident externe sur les voies »). Sur la carte du réseau à la même
+heure, aucune ligne n'est fluide : Lignes de l'Est, des Cimes et de
+l'Ouest en critique, les trois autres en vigilance ; sur le semestre
+entier, seule la Ligne des Cimes est en vigilance (56,3 %).
 
 ## Lancement rapide
 
@@ -153,6 +167,7 @@ python3 -m app.realtime --jour 2026-06-17 --heure 18:30  # état du réseau simu
 python3 -m app.realtime --jour 2026-06-17 --rejouer      # la journée heure par heure
 python3 -m app.alerts --jour 2026-06-17 --heure 18:30    # alertes de régularité actives
 python3 -m app.incidents --jour 2026-06-17 --heure 18:30 # journal des incidents
+python3 -m app.network_map --jour 2026-06-17 --heure 18:30 # carte SVG du réseau
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -169,12 +184,13 @@ app/kpi.py         définitions et calcul des indicateurs
 app/realtime.py    flux temps réel simulé, rejeu minute par minute
 app/alerts.py      alertes de seuil sur la régularité horaire
 app/incidents.py   journal des incidents, épisodes dégradés par ligne
+app/network_map.py carte schématique du réseau, état des lignes
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             79 tests unittest
+tests/             93 tests unittest
 ```
 
 ## Feuille de route
@@ -198,8 +214,11 @@ Le projet avance par commits quotidiens, une brique à la fois :
   incidents~~ (fait le 27/12 : épisodes dégradés par ligne regroupés à
   60 minutes d'écart, gravité, cause dominante, statut en cours ou
   clos, 79 tests).
-- **Semaine 3** : carte du réseau en SVG avec état des lignes, classement
-  des gares par retard moyen, comparaison semaine à semaine.
+- **Semaine 3** : ~~carte du réseau en SVG avec état des lignes~~
+  (fait le 28/12 : plan schématique 6 lignes / 14 gares colorié aux
+  seuils des alertes, dans le tableau de bord et sur `/carte.svg` à
+  l'heure simulée, 93 tests), classement des gares par retard moyen,
+  comparaison semaine à semaine.
 - **Semaine 4** : prévisions simples de retard par ligne et par tranche
   horaire (moyennes mobiles et saisonnalité), rapport hebdomadaire
   automatique en Markdown, durcissement de l'API (pagination, cache).
