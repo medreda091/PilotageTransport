@@ -33,7 +33,7 @@ donnée réelle d'exploitant n'est utilisée.
 - **Indicateurs métier** (`app/kpi.py`) : régularité à 5 et 15 minutes,
   part à l'heure, retard moyen, médian et p95, taux de suppression,
   fréquentation, détail par ligne, par mois, par cause, pointe contre
-  creuse, gares les plus touchées.
+  creuse, classement des gares de destination par retard moyen.
 - **Tableau de bord web** (`app/dashboard.py`) : page HTML autonome,
   graphiques SVG dessinés côté Python, aucune dépendance JavaScript.
   Servie par l'application, elle se **filtre par ligne et par mois**
@@ -44,7 +44,8 @@ donnée réelle d'exploitant n'est utilisée.
   Elle contient aussi la **carte schématique du réseau** coloriée par
   état des lignes sur le mois filtré. Aperçu versionné dans `apercu/`.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
-  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes` — tous filtrables par
+  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes`, `/kpi/gares` — tous
+  filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
   `/flux`, `/flux/evenements`, `/flux/alertes`, `/flux/incidents` et
@@ -84,6 +85,16 @@ donnée réelle d'exploitant n'est utilisée.
   l'état du flux à l'heure simulée (`/carte.svg?jour=2026-06-17&heure=18:30`,
   état détaillé sur `/flux/carte`), aperçu versionné dans
   `apercu/carte-reseau.svg`.
+- **Classement des gares** (`app/stations.py`) : les gares de
+  destination classées par retard moyen décroissant, sur le périmètre
+  filtré par ligne et par mois — médian, p95, régularité, arrivées à
+  15 minutes et plus (nombre et part du périmètre), suppressions et
+  écart au retard moyen du périmètre. Seuls les terminus sont classés :
+  les faits portent l'origine et la destination de chaque circulation,
+  les gares intermédiaires n'ont pas d'heure d'arrivée dans les
+  données. Dans le tableau de bord (graphique et tableau), sur
+  `/kpi/gares`, en ligne de commande et en vue PostgreSQL
+  (`vue_retard_gares_destination`), mêmes définitions partout.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -101,10 +112,11 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **93 tests automatisés** (unittest, bibliothèque standard) sur la
+- **103 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
-  alertes, le journal des incidents et la carte du réseau.
+  alertes, le journal des incidents, la carte du réseau et le
+  classement des gares.
 
 ## Indicateurs de la démonstration
 
@@ -140,7 +152,13 @@ celui de la Ligne de l'Ouest à 17 h 46 (deux suppressions, cause
 « Incident externe sur les voies »). Sur la carte du réseau à la même
 heure, aucune ligne n'est fluide : Lignes de l'Est, des Cimes et de
 l'Ouest en critique, les trois autres en vigilance ; sur le semestre
-entier, seule la Ligne des Cimes est en vigilance (56,3 %).
+entier, seule la Ligne des Cimes est en vigilance (56,3 %). Le
+classement des gares de destination confirme le diagnostic : Cimes
+Hautes arrive loin devant avec 11,7 minutes de retard moyen
+(+5,8 minutes contre le réseau, p95 à 54 minutes, 28,7 % des arrivées
+à 15 minutes et plus du semestre pour 13,5 % des circulations), quand
+les cinq autres terminus restent entre 4,7 et 5,5 minutes ; en mai
+2026, Cimes Hautes monte à 16,1 minutes de retard moyen.
 
 ## Lancement rapide
 
@@ -168,6 +186,7 @@ python3 -m app.realtime --jour 2026-06-17 --rejouer      # la journée heure par
 python3 -m app.alerts --jour 2026-06-17 --heure 18:30    # alertes de régularité actives
 python3 -m app.incidents --jour 2026-06-17 --heure 18:30 # journal des incidents
 python3 -m app.network_map --jour 2026-06-17 --heure 18:30 # carte SVG du réseau
+python3 -m app.stations --mois 5          # classement des gares par retard moyen
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -185,12 +204,13 @@ app/realtime.py    flux temps réel simulé, rejeu minute par minute
 app/alerts.py      alertes de seuil sur la régularité horaire
 app/incidents.py   journal des incidents, épisodes dégradés par ligne
 app/network_map.py carte schématique du réseau, état des lignes
+app/stations.py    classement des gares de destination par retard moyen
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             93 tests unittest
+tests/             103 tests unittest
 ```
 
 ## Feuille de route
@@ -217,8 +237,11 @@ Le projet avance par commits quotidiens, une brique à la fois :
 - **Semaine 3** : ~~carte du réseau en SVG avec état des lignes~~
   (fait le 28/12 : plan schématique 6 lignes / 14 gares colorié aux
   seuils des alertes, dans le tableau de bord et sur `/carte.svg` à
-  l'heure simulée, 93 tests), classement des gares par retard moyen,
-  comparaison semaine à semaine.
+  l'heure simulée, 93 tests), ~~classement des gares par retard
+  moyen~~ (fait le 29/12 : six gares de destination classées par
+  retard moyen, écart au périmètre, part des arrivées à 15 minutes et
+  plus, dans le tableau de bord, l'API, la CLI et une vue PostgreSQL,
+  103 tests), comparaison semaine à semaine.
 - **Semaine 4** : prévisions simples de retard par ligne et par tranche
   horaire (moyennes mobiles et saisonnalité), rapport hebdomadaire
   automatique en Markdown, durcissement de l'API (pagination, cache).
