@@ -56,6 +56,13 @@ jobs:
             | grep -q "21 (3 en cours, 18 clos), 30 circulations touchées"
           python -m app.incidents --jour 2026-06-17 --heure 18:30 \
             | grep -q "INC-20260617-21"
+      - name: Vérifier le classement des gares par retard moyen
+        run: |
+          python -m app.stations | grep -q "1. Cimes Hautes (Montagne)"
+          python -m app.stations --mois 5 --limite 1 \
+            | grep -q "retard moyen 16,1 min"
+          grep -q "Classement des gares de destination" \
+            apercu/tableau-de-bord.html
       - name: Vérifier la carte du réseau
         run: |
           python -m app.network_map --jour 2026-06-17 --heure 18:30 \
@@ -122,15 +129,29 @@ jobs:
             "http://127.0.0.1:8000/carte.svg?jour=2026-07-01")
           echo "jour hors données : HTTP $code"
           test "$code" = "400"
+      - name: Vérifier le classement des gares dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/kpi/gares" \
+            | grep -q '"station_name": "Cimes Hautes"'
+          curl -sf "http://127.0.0.1:8000/kpi/gares?ligne=L4&mois=5" \
+            | grep -q '"circulations": 602'
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/kpi/gares?ligne=L9")
+          echo "ligne inconnue : HTTP $code"
+          test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
             -d pilotage_transport -tAc "SELECT COUNT(*) FROM fact_circulation")
           lignes=$(docker compose exec -T postgres psql -U pilote \
             -d pilotage_transport -tAc "SELECT COUNT(*) FROM vue_regularite_lignes")
-          echo "faits chargés : $faits, lignes dans la vue : $lignes"
+          gares=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc \
+            "SELECT COUNT(*) FROM vue_retard_gares_destination")
+          echo "faits chargés : $faits, lignes : $lignes, gares : $gares"
           test "$faits" -gt 20000
           test "$lignes" -eq 6
+          test "$gares" -eq 6
       - name: Arrêter la stack
         if: always()
         run: docker compose down -v
