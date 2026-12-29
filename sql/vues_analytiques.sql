@@ -49,3 +49,24 @@ FROM fact_circulation f
 JOIN dim_cause c ON c.cause_code = f.cause_code
 GROUP BY c.cause_family, c.cause_label
 ORDER BY minutes_perdues DESC;
+
+CREATE OR REPLACE VIEW vue_retard_gares_destination AS
+SELECT
+    s.station_code,
+    s.station_name,
+    s.zone,
+    COUNT(*) AS circulations,
+    ROUND(100.0 * SUM(CASE WHEN f.cancelled THEN 1 ELSE 0 END) / COUNT(*), 2)
+        AS taux_suppression_pct,
+    ROUND(100.0 * SUM(CASE WHEN NOT f.cancelled AND f.delay_minutes < 5
+                           THEN 1 ELSE 0 END)
+          / NULLIF(SUM(CASE WHEN f.cancelled THEN 0 ELSE 1 END), 0), 1)
+        AS regularite_5min_pct,
+    ROUND(AVG(f.delay_minutes)::numeric, 1) AS retard_moyen_min,
+    SUM(CASE WHEN NOT f.cancelled AND f.delay_minutes >= 15
+             THEN 1 ELSE 0 END) AS arrivees_tres_en_retard,
+    SUM(f.passengers) AS voyageurs
+FROM fact_circulation f
+JOIN dim_station s ON s.station_code = f.destination_code
+GROUP BY s.station_code, s.station_name, s.zone
+ORDER BY retard_moyen_min DESC;

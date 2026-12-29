@@ -7,6 +7,9 @@ Endpoints :
 - GET /kpi/mois?ligne=L4    évolution mensuelle (tous les mois)
 - GET /kpi/causes?ligne=L4&mois=5
                             causes de retard du périmètre
+- GET /kpi/gares?ligne=L4&mois=5
+                            classement des gares de destination par
+                            retard moyen décroissant, sur le périmètre
 - GET /circulations?ligne=L4&retard_min=15&limite=50
                             circulations filtrées, plus en retard d'abord
 - GET /flux?jour=2026-06-17&heure=18:30
@@ -149,6 +152,8 @@ def make_handler(db_path: str | Path):
                 send_kpis(lambda data: data["par_mois"])
             elif parsed.path == "/kpi/causes":
                 send_kpis(lambda data: data["par_cause"])
+            elif parsed.path == "/kpi/gares":
+                send_kpis(lambda data: data["par_gare"])
             elif parsed.path == "/circulations":
                 line = params.get("ligne", [None])[0]
                 try:

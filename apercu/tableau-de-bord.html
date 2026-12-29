@@ -113,11 +113,21 @@
   </section>
 
   <section>
-    <h2>Gares d'arrivée les plus touchées (arrivées à 15 min et plus)</h2>
+    <h2>Classement des gares de destination par retard moyen</h2>
+    <svg viewBox="0 0 700 188" role="img" style="width:100%;height:auto"><text x="200" y="21" text-anchor="end" font-size="13" fill="#1f2937">Cimes Hautes</text><rect x="210" y="6" width="420" height="18" rx="4" fill="#b91c1c"/><text x="638" y="21" font-size="13" font-weight="600" fill="#1f2937">11,7 min</text><text x="200" y="51" text-anchor="end" font-size="13" fill="#1f2937">Forêt-Noire</text><rect x="210" y="36" width="197" height="18" rx="4" fill="#d97706"/><text x="415" y="51" font-size="13" font-weight="600" fill="#1f2937">5,5 min</text><text x="200" y="81" text-anchor="end" font-size="13" fill="#1f2937">Lac Bleu</text><rect x="210" y="66" width="187" height="18" rx="4" fill="#d97706"/><text x="405" y="81" font-size="13" font-weight="600" fill="#1f2937">5,2 min</text><text x="200" y="111" text-anchor="end" font-size="13" fill="#1f2937">Plaine du Soleil</text><rect x="210" y="96" width="183" height="18" rx="4" fill="#d97706"/><text x="401" y="111" font-size="13" font-weight="600" fill="#1f2937">5,1 min</text><text x="200" y="141" text-anchor="end" font-size="13" fill="#1f2937">Aéroport Régional</text><rect x="210" y="126" width="176" height="18" rx="4" fill="#d97706"/><text x="394" y="141" font-size="13" font-weight="600" fill="#1f2937">4,9 min</text><text x="200" y="171" text-anchor="end" font-size="13" fill="#1f2937">Port-Neuf</text><rect x="210" y="156" width="169" height="18" rx="4" fill="#d97706"/><text x="387" y="171" font-size="13" font-weight="600" fill="#1f2937">4,7 min</text></svg>
     <table>
-      <tr><th>Gare</th><th>Arrivées très en retard</th></tr>
-      <tr><td>Cimes Hautes</td><td>771</td></tr><tr><td>Plaine du Soleil</td><td>424</td></tr><tr><td>Lac Bleu</td><td>401</td></tr><tr><td>Forêt-Noire</td><td>391</td></tr><tr><td>Port-Neuf</td><td>384</td></tr>
+      <tr><th>Rang</th><th>Gare de destination</th><th>Circulations</th>
+          <th>Retard moyen</th><th>Écart au périmètre</th><th>Médian</th>
+          <th>p95</th><th>Rég. 5 min</th>
+          <th>Arrivées à 15 min et plus</th><th>Suppressions</th></tr>
+      <tr><td>1</td><td>Cimes Hautes (Montagne)</td><td>3 561</td><td>11,7 min</td><td>+5,8 min</td><td>3 min</td><td>54 min</td><td>56,3 %</td><td>771 (28,7 %)</td><td>3,93 %</td></tr><tr><td>2</td><td>Forêt-Noire (Nord)</td><td>3 872</td><td>5,5 min</td><td>-0,4 min</td><td>2 min</td><td>23 min</td><td>68,5 %</td><td>391 (14,5 %)</td><td>1,68 %</td></tr><tr><td>3</td><td>Lac Bleu (Est)</td><td>4 491</td><td>5,2 min</td><td>-0,7 min</td><td>2 min</td><td>20 min</td><td>69,8 %</td><td>401 (14,9 %)</td><td>1,80 %</td></tr><tr><td>4</td><td>Plaine du Soleil (Sud)</td><td>4 856</td><td>5,1 min</td><td>-0,8 min</td><td>2 min</td><td>21 min</td><td>69,8 %</td><td>424 (15,8 %)</td><td>1,73 %</td></tr><tr><td>5</td><td>Aéroport Régional (Ouest)</td><td>4 183</td><td>4,9 min</td><td>-1,0 min</td><td>2 min</td><td>20 min</td><td>71,9 %</td><td>320 (11,9 %)</td><td>1,79 %</td></tr><tr><td>6</td><td>Port-Neuf (Littoral)</td><td>5 477</td><td>4,7 min</td><td>-1,2 min</td><td>2 min</td><td>20 min</td><td>71,9 %</td><td>384 (14,3 %)</td><td>1,70 %</td></tr>
     </table>
+    <p class="perimetre">Seules les gares de destination sont classées :
+       les faits portent l'origine et la destination de chaque
+       circulation, les gares intermédiaires du plan schématique n'ont
+       pas d'heure d'arrivée dans les données. Retard moyen sur les
+       circulations assurées, suppressions suivies à part ; le même
+       classement est servi sur <code>/kpi/gares</code>.</p>
   </section>
 
   <footer>Réseau fictif, données simulées à graine fixe — aucun lien avec un

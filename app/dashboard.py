@@ -194,10 +194,32 @@ def render_dashboard(kpis: dict) -> str:
         "Lecture du périmètre filtré" if filtered
         else "Le point de vigilance du semestre"
     )
+    # Classement des gares de destination par retard moyen : les faits
+    # ne portent que l'origine et la destination, les gares
+    # intermédiaires n'ont pas d'heure d'arrivée à classer.
+    stations_chart = _bar_chart(
+        [(s["station_name"], s["retard_moyen_min"],
+          RED if s["rang"] == 1 else AMBER)
+         for s in kpis["par_gare"]],
+        max_value=max((s["retard_moyen_min"] for s in kpis["par_gare"]),
+                      default=1),
+        color=AMBER, unit=" min",
+    )
     station_rows = "".join(
-        f"<tr><td>{html.escape(s['station_name'])}</td>"
-        f"<td>{_fmt(s['arrivees_tres_en_retard'], 0)}</td></tr>"
-        for s in kpis["gares_les_plus_touchees"]
+        f"<tr><td>{s['rang']}</td>"
+        f"<td>{html.escape(s['station_name'])} "
+        f"({html.escape(s['zone'])})</td>"
+        f"<td>{_fmt(s['circulations'], 0)}</td>"
+        f"<td>{_fmt(s['retard_moyen_min'])} min</td>"
+        f"<td>{'+' if s['ecart_retard_moyen_min'] > 0 else ''}"
+        f"{_fmt(s['ecart_retard_moyen_min'])} min</td>"
+        f"<td>{_fmt(s['retard_median_min'], 0)} min</td>"
+        f"<td>{_fmt(s['retard_p95_min'], 0)} min</td>"
+        f"<td>{_fmt(s['regularite_5min_pct'])} %</td>"
+        f"<td>{_fmt(s['arrivees_tres_en_retard'], 0)} "
+        f"({_fmt(s['part_arrivees_tres_en_retard_pct'])} %)</td>"
+        f"<td>{_fmt(s['taux_suppression_pct'], 2)} %</td></tr>"
+        for s in kpis["par_gare"]
     )
 
     return f"""<!DOCTYPE html>
@@ -297,11 +319,21 @@ def render_dashboard(kpis: dict) -> str:
   </section>
 
   <section>
-    <h2>Gares d'arrivée les plus touchées (arrivées à 15 min et plus)</h2>
+    <h2>Classement des gares de destination par retard moyen</h2>
+    {stations_chart}
     <table>
-      <tr><th>Gare</th><th>Arrivées très en retard</th></tr>
+      <tr><th>Rang</th><th>Gare de destination</th><th>Circulations</th>
+          <th>Retard moyen</th><th>Écart au périmètre</th><th>Médian</th>
+          <th>p95</th><th>Rég. 5 min</th>
+          <th>Arrivées à 15 min et plus</th><th>Suppressions</th></tr>
       {station_rows}
     </table>
+    <p class="perimetre">Seules les gares de destination sont classées :
+       les faits portent l'origine et la destination de chaque
+       circulation, les gares intermédiaires du plan schématique n'ont
+       pas d'heure d'arrivée dans les données. Retard moyen sur les
+       circulations assurées, suppressions suivies à part ; le même
+       classement est servi sur <code>/kpi/gares</code>.</p>
   </section>
 
   <footer>Réseau fictif, données simulées à graine fixe — aucun lien avec un

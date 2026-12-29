@@ -98,20 +98,65 @@ def _by_cause(facts):
     return result
 
 
-def _worst_stations(facts):
-    stations = {}
-    for row in facts:
-        if row["cancelled"] or (row["delay_minutes"] or 0) < 15:
-            continue
-        entry = stations.setdefault(
-            row["destination_name"],
-            {"station_name": row["destination_name"],
-             "arrivees_tres_en_retard": 0},
+def _by_station(facts):
+    """Classement des gares de destination par retard moyen décroissant.
+
+    Les faits ne portent que l'origine et la destination de chaque
+    circulation : seules les gares de destination (les terminus des
+    lignes) peuvent être classées, les gares intermédiaires du plan
+    schématique n'ont pas d'heure d'arrivée dans les données. Le retard
+    moyen suit la définition commune (circulations assurées seulement,
+    suppressions suivies à part) ; l'écart est mesuré contre le retard
+    moyen du périmètre entier.
+    """
+    scope_mean = _regularity(_tuples(facts))["retard_moyen_min"]
+    total_late = sum(
+        1 for row in facts
+        if not row["cancelled"] and (row["delay_minutes"] or 0) >= 15
+    )
+    result = []
+    for code in sorted({r["destination_code"] for r in facts}):
+        rows = [r for r in facts if r["destination_code"] == code]
+        late = sum(
+            1 for row in rows
+            if not row["cancelled"] and (row["delay_minutes"] or 0) >= 15
         )
-        entry["arrivees_tres_en_retard"] += 1
-    return sorted(
-        stations.values(), key=lambda s: -s["arrivees_tres_en_retard"]
+        entry = {
+            "station_code": code,
+            "station_name": rows[0]["destination_name"],
+            "zone": rows[0]["destination_zone"],
+            **_regularity(_tuples(rows)),
+            "arrivees_tres_en_retard": late,
+            "part_arrivees_tres_en_retard_pct": round(
+                100 * late / total_late, 1
+            ) if total_late else 0.0,
+        }
+        entry["ecart_retard_moyen_min"] = round(
+            entry["retard_moyen_min"] - scope_mean, 1
+        )
+        result.append(entry)
+    result.sort(
+        key=lambda item: (
+            -item["retard_moyen_min"],
+            item["regularite_5min_pct"],
+            item["station_name"],
+        )
+    )
+    for rank, entry in enumerate(result, start=1):
+        entry["rang"] = rank
+    return result
+
+
+def _worst_stations(facts):
+    """Les cinq gares comptant le plus d'arrivées à 15 minutes et plus."""
+    ranked = sorted(
+        _by_station(facts), key=lambda s: -s["arrivees_tres_en_retard"]
     )[:5]
+    return [
+        {"station_name": entry["station_name"],
+         "arrivees_tres_en_retard": entry["arrivees_tres_en_retard"]}
+        for entry in ranked
+    ]
 
 
 def compute_kpis(db_path: str | Path, line: str | None = None,
@@ -130,7 +175,8 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
     try:
         facts = connection.execute(
             "SELECT f.*, d.month, d.month_label, l.line_name, "
-            "s.station_name AS destination_name, c.cause_label, c.cause_family "
+            "s.station_name AS destination_name, s.zone AS destination_zone, "
+            "c.cause_label, c.cause_family "
             "FROM fact_circulation f "
             "JOIN dim_date d ON d.date_key = f.date_key "
             "JOIN dim_line l ON l.line_code = f.line_code "
@@ -208,6 +254,7 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
         "par_cause": _by_cause(scope),
         "pointe": _regularity(_tuples([r for r in scope if r["is_peak"]])),
         "creuse": _regularity(_tuples([r for r in scope if not r["is_peak"]])),
+        "par_gare": _by_station(scope),
         "gares_les_plus_touchees": _worst_stations(scope),
         "ligne_la_plus_fragile": {
             "line_code": worst["line_code"],
