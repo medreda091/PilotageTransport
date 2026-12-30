@@ -70,6 +70,13 @@ jobs:
           test -s apercu/carte-reseau.svg
           grep -q "L4 · 28,6 %" apercu/carte-reseau.svg
           grep -q "Carte du réseau, état des lignes" apercu/tableau-de-bord.html
+      - name: Vérifier la comparaison semaine à semaine
+        run: |
+          python -m app.weekly --dernieres 4 \
+            | grep -q "27 semaines ISO, 25 complètes"
+          python -m app.weekly --ligne L4 \
+            | grep -q "Plus forte baisse d'une semaine à l'autre : 2026-S14"
+          grep -q "Comparaison semaine à semaine" apercu/tableau-de-bord.html
 
   docker:
     runs-on: ubuntu-latest
@@ -139,6 +146,16 @@ jobs:
             "http://127.0.0.1:8000/kpi/gares?ligne=L9")
           echo "ligne inconnue : HTTP $code"
           test "$code" = "400"
+      - name: Vérifier la comparaison semaine à semaine dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/kpi/semaines" \
+            | grep -q '"semaine": "2026-S27"'
+          curl -sf "http://127.0.0.1:8000/kpi/semaines?ligne=L4" \
+            | grep -q '"variation_regularite_points": -14.1'
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/kpi/semaines?ligne=L9")
+          echo "ligne inconnue : HTTP $code"
+          test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
@@ -148,10 +165,20 @@ jobs:
           gares=$(docker compose exec -T postgres psql -U pilote \
             -d pilotage_transport -tAc \
             "SELECT COUNT(*) FROM vue_retard_gares_destination")
+          semaines=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc \
+            "SELECT COUNT(*) FROM vue_comparaison_hebdomadaire")
+          completes=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc \
+            "SELECT COUNT(*) FROM vue_comparaison_hebdomadaire \
+             WHERE semaine_complete")
           echo "faits chargés : $faits, lignes : $lignes, gares : $gares"
+          echo "semaines : $semaines, complètes : $completes"
           test "$faits" -gt 20000
           test "$lignes" -eq 6
           test "$gares" -eq 6
+          test "$semaines" -eq 27
+          test "$completes" -eq 25
       - name: Arrêter la stack
         if: always()
         run: docker compose down -v
