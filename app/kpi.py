@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 import statistics
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -71,6 +72,82 @@ def _by_month(facts):
             {"month": month, "month_label": rows[0]["month_label"],
              **_regularity(_tuples(rows))}
         )
+    return result
+
+
+def _by_week(facts):
+    """Comparaison semaine à semaine, semaines ISO du lundi au dimanche.
+
+    Chaque semaine porte les mêmes indicateurs que le reste du projet et
+    ses variations par rapport à la semaine précédente (régularité en
+    points, retard moyen en minutes, suppressions en points, voyageurs
+    en %). Les semaines partielles des bords du semestre — la première
+    commence un jeudi, la dernière s'arrête un mardi — sont signalées
+    et exclues des variations : comparer quatre jours à sept fausserait
+    les volumes, et la tendance ne se lit que de semaine complète à
+    semaine complète. Tendance : amélioration à partir de +1 point de
+    régularité, dégradation à partir de -1 point, stable entre les deux.
+    """
+    grouped: dict[date, list] = {}
+    for row in facts:
+        day = date.fromisoformat(row["date_key"])
+        monday = day - timedelta(days=day.weekday())
+        grouped.setdefault(monday, []).append(row)
+
+    result = []
+    previous = None
+    for monday in sorted(grouped):
+        rows = grouped[monday]
+        iso_year, iso_week, _weekday = monday.isocalendar()
+        days_present = len({row["date_key"] for row in rows})
+        entry = {
+            "semaine": f"{iso_year}-S{iso_week:02d}",
+            "annee_iso": iso_year,
+            "semaine_iso": iso_week,
+            "debut": monday.isoformat(),
+            "fin": (monday + timedelta(days=6)).isoformat(),
+            "jours_presents": days_present,
+            "semaine_complete": days_present == 7,
+            **_regularity(_tuples(rows)),
+        }
+        comparable = (
+            entry["semaine_complete"]
+            and previous is not None
+            and previous["semaine_complete"]
+        )
+        if comparable:
+            entry["variation_regularite_points"] = round(
+                entry["regularite_5min_pct"]
+                - previous["regularite_5min_pct"], 1
+            )
+            entry["variation_retard_moyen_min"] = round(
+                entry["retard_moyen_min"] - previous["retard_moyen_min"], 1
+            )
+            entry["variation_suppression_points"] = round(
+                entry["taux_suppression_pct"]
+                - previous["taux_suppression_pct"], 2
+            )
+            entry["variation_voyageurs_pct"] = round(
+                100 * (entry["voyageurs"] - previous["voyageurs"])
+                / previous["voyageurs"], 1
+            ) if previous["voyageurs"] else 0.0
+            delta = entry["variation_regularite_points"]
+            entry["tendance"] = (
+                "amélioration" if delta >= 1
+                else "dégradation" if delta <= -1
+                else "stable"
+            )
+        else:
+            entry["variation_regularite_points"] = None
+            entry["variation_retard_moyen_min"] = None
+            entry["variation_suppression_points"] = None
+            entry["variation_voyageurs_pct"] = None
+            entry["tendance"] = (
+                "semaine partielle" if not entry["semaine_complete"]
+                else "sans semaine complète précédente"
+            )
+        result.append(entry)
+        previous = entry
     return result
 
 
@@ -167,8 +244,10 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
     mois présent dans les données (ex. ``5`` pour mai). Les cartes, les
     causes, la pointe/creuse et les gares portent sur le périmètre
     filtré ; la comparaison par ligne garde toutes les lignes (filtrées
-    par mois) et l'évolution mensuelle garde tous les mois (filtrés par
-    ligne), pour situer le périmètre dans l'ensemble.
+    par mois), l'évolution mensuelle garde tous les mois (filtrés par
+    ligne) et la comparaison semaine à semaine garde toutes les
+    semaines (filtrées par ligne, un mois tronquerait les semaines à
+    cheval), pour situer le périmètre dans l'ensemble.
     """
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
@@ -251,6 +330,7 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
         "global_reseau": _regularity(_tuples(facts)),
         "par_ligne": by_line,
         "par_mois": by_month,
+        "par_semaine": _by_week(filtered(facts, keep_month=False)),
         "par_cause": _by_cause(scope),
         "pointe": _regularity(_tuples([r for r in scope if r["is_peak"]])),
         "creuse": _regularity(_tuples([r for r in scope if not r["is_peak"]])),

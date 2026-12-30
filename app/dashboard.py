@@ -14,6 +14,7 @@ from pathlib import Path
 
 from app.kpi import compute_kpis, main_insight
 from app.network_map import render_network_map
+from app.weekly import summarize_weeks
 
 TEAL = "#0f766e"
 TEAL_DARK = "#115e59"
@@ -55,8 +56,14 @@ def _bar_chart(items: list[tuple], max_value: float, color: str,
 
 
 def _line_chart(points: list[tuple[str, float]], color: str,
-                highlight: int | None = None) -> str:
-    """Courbe mensuelle SVG avec points et valeurs."""
+                highlight: int | None = None, label_every: int = 1,
+                show_values: bool = True) -> str:
+    """Courbe SVG avec points et valeurs.
+
+    ``label_every`` espace les libellés de l'axe (série hebdomadaire :
+    un libellé toutes les quatre semaines) et ``show_values`` masque
+    les valeurs point par point quand la série est dense.
+    """
     width, height, pad = 700, 240, 46
     values = [value for _label, value in points]
     low, high = min(values) - 2, max(values) + 2
@@ -77,14 +84,22 @@ def _line_chart(points: list[tuple[str, float]], color: str,
         f'<polyline points="{polyline}" fill="none" stroke="{color}" '
         f'stroke-width="3" stroke-linejoin="round"/>',
     ]
-    for (label, value), (x, y) in zip(points, coords):
+    for index, ((label, value), (x, y)) in enumerate(zip(points, coords)):
+        radius = 3 if not show_values else 5
         parts.append(
-            f'<circle cx="{x:.0f}" cy="{y:.0f}" r="5" fill="{color}"/>'
-            f'<text x="{x:.0f}" y="{y - 12:.0f}" text-anchor="middle" '
-            f'font-size="13" font-weight="600" fill="{INK}">{_fmt(value)} %</text>'
-            f'<text x="{x:.0f}" y="{height - 14}" text-anchor="middle" '
-            f'font-size="12" fill="{MUTED}">{html.escape(label)}</text>'
+            f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{radius}" fill="{color}"/>'
         )
+        if show_values:
+            parts.append(
+                f'<text x="{x:.0f}" y="{y - 12:.0f}" text-anchor="middle" '
+                f'font-size="13" font-weight="600" fill="{INK}">'
+                f'{_fmt(value)} %</text>'
+            )
+        if index % label_every == 0 or index == len(points) - 1:
+            parts.append(
+                f'<text x="{x:.0f}" y="{height - 14}" text-anchor="middle" '
+                f'font-size="12" fill="{MUTED}">{html.escape(label)}</text>'
+            )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -222,6 +237,60 @@ def render_dashboard(kpis: dict) -> str:
         for s in kpis["par_gare"]
     )
 
+    # Comparaison semaine à semaine : série complète en courbe (filtrée
+    # par ligne, pas par mois), tableau des huit dernières semaines et
+    # lecture de la dernière semaine complète. Les semaines partielles
+    # des bords du semestre sont signalées, sans variation.
+    weeks = kpis["par_semaine"]
+    weekly_summary = summarize_weeks(weeks)
+    weekly_chart = _line_chart(
+        [(f"S{w['semaine_iso']:02d}", w["regularite_5min_pct"])
+         for w in weeks],
+        color=TEAL_DARK, label_every=4, show_values=False,
+    )
+
+    def _signed(value, digits=1):
+        if value is None:
+            return "—"
+        return ("+" if value > 0 else "") + _fmt(value, digits)
+
+    weekly_rows = "".join(
+        f"<tr><td>{w['semaine']}"
+        f"{'' if w['semaine_complete'] else ' (partielle)'}</td>"
+        f"<td>{w['debut']} au {w['fin']}</td>"
+        f"<td>{_fmt(w['regularite_5min_pct'])} %</td>"
+        f"<td>{_signed(w['variation_regularite_points'])} pt</td>"
+        f"<td>{_fmt(w['retard_moyen_min'])} min</td>"
+        f"<td>{_fmt(w['taux_suppression_pct'], 2)} %</td>"
+        f"<td>{_fmt(w['voyageurs'], 0)}</td>"
+        f"<td>{html.escape(w['tendance'])}</td></tr>"
+        for w in weeks[-8:]
+    )
+    latest_week = weekly_summary["derniere_semaine_complete"]
+    best_week = weekly_summary["meilleure_semaine"]
+    worst_week = weekly_summary["pire_semaine"]
+    drop_week = weekly_summary["plus_forte_baisse"]
+    weekly_scope = (
+        f"{selected_line} · {filters.get('ligne_libelle')}"
+        if selected_line else "tout le réseau"
+    )
+    weekly_reading = (
+        f"Dernière semaine complète {latest_week['semaine']} : "
+        f"{_fmt(latest_week['regularite_5min_pct'])} % de régularité "
+        f"({_signed(latest_week['variation_regularite_points'])} pt "
+        f"contre la semaine précédente, {latest_week['tendance']}). "
+        f"Meilleure semaine complète : {best_week['semaine']} "
+        f"({_fmt(best_week['regularite_5min_pct'])} %) ; pire : "
+        f"{worst_week['semaine']} "
+        f"({_fmt(worst_week['regularite_5min_pct'])} %)."
+    )
+    if drop_week:
+        weekly_reading += (
+            f" Plus forte baisse d'une semaine à l'autre : "
+            f"{drop_week['semaine']} "
+            f"({_signed(drop_week['variation_regularite_points'])} pt)."
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -301,6 +370,26 @@ def render_dashboard(kpis: dict) -> str:
   <section>
     <h2>Évolution mensuelle de la régularité</h2>
     {monthly_chart}
+  </section>
+
+  <section>
+    <h2>Comparaison semaine à semaine</h2>
+    {weekly_chart}
+    <p>{html.escape(weekly_reading)}</p>
+    <table>
+      <tr><th>Semaine</th><th>Période</th><th>Rég. 5 min</th>
+          <th>Variation</th><th>Retard moyen</th><th>Suppressions</th>
+          <th>Voyageurs</th><th>Tendance</th></tr>
+      {weekly_rows}
+    </table>
+    <p class="perimetre">Semaines ISO du lundi au dimanche, pour
+       {html.escape(weekly_scope)} sur tout le semestre (le filtre mois
+       ne tronque pas les semaines à cheval). Variations en points de
+       régularité contre la semaine précédente, de semaine complète à
+       semaine complète seulement : les semaines partielles des bords du
+       semestre sont signalées et exclues. Tendance : amélioration à
+       partir de +1 point, dégradation à partir de -1 point. Série
+       complète sur <code>/kpi/semaines</code>.</p>
   </section>
 
   <section>

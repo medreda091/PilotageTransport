@@ -5,6 +5,10 @@ Endpoints :
 - GET /kpi?ligne=L4&mois=5  indicateurs du périmètre et insight
 - GET /kpi/lignes?mois=5    régularité par ligne (toutes les lignes)
 - GET /kpi/mois?ligne=L4    évolution mensuelle (tous les mois)
+- GET /kpi/semaines?ligne=L4
+                            comparaison semaine à semaine (semaines
+                            ISO, variations contre la semaine
+                            précédente, partielles signalées)
 - GET /kpi/causes?ligne=L4&mois=5
                             causes de retard du périmètre
 - GET /kpi/gares?ligne=L4&mois=5
@@ -150,6 +154,8 @@ def make_handler(db_path: str | Path):
                 send_kpis(lambda data: data["par_ligne"])
             elif parsed.path == "/kpi/mois":
                 send_kpis(lambda data: data["par_mois"])
+            elif parsed.path == "/kpi/semaines":
+                send_kpis(lambda data: data["par_semaine"])
             elif parsed.path == "/kpi/causes":
                 send_kpis(lambda data: data["par_cause"])
             elif parsed.path == "/kpi/gares":
