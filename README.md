@@ -32,8 +32,9 @@ donnée réelle d'exploitant n'est utilisée.
   locale, même modèle chargé dans PostgreSQL dans la stack Docker.
 - **Indicateurs métier** (`app/kpi.py`) : régularité à 5 et 15 minutes,
   part à l'heure, retard moyen, médian et p95, taux de suppression,
-  fréquentation, détail par ligne, par mois, par cause, pointe contre
-  creuse, classement des gares de destination par retard moyen.
+  fréquentation, détail par ligne, par mois, par semaine et par cause,
+  pointe contre creuse, classement des gares de destination par retard
+  moyen.
 - **Tableau de bord web** (`app/dashboard.py`) : page HTML autonome,
   graphiques SVG dessinés côté Python, aucune dépendance JavaScript.
   Servie par l'application, elle se **filtre par ligne et par mois**
@@ -42,9 +43,12 @@ donnée réelle d'exploitant n'est utilisée.
   mensuelle gardent l'ensemble pour situer le périmètre (choix en
   rouge), avec une lecture chiffrée de l'écart au réseau entier.
   Elle contient aussi la **carte schématique du réseau** coloriée par
-  état des lignes sur le mois filtré. Aperçu versionné dans `apercu/`.
+  état des lignes sur le mois filtré et la **courbe hebdomadaire** de
+  régularité avec le tableau des huit dernières semaines. Aperçu
+  versionné dans `apercu/`.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
-  `/kpi/lignes`, `/kpi/mois`, `/kpi/causes`, `/kpi/gares` — tous
+  `/kpi/lignes`, `/kpi/mois`, `/kpi/semaines`, `/kpi/causes`,
+  `/kpi/gares` — tous
   filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
@@ -95,6 +99,17 @@ donnée réelle d'exploitant n'est utilisée.
   données. Dans le tableau de bord (graphique et tableau), sur
   `/kpi/gares`, en ligne de commande et en vue PostgreSQL
   (`vue_retard_gares_destination`), mêmes définitions partout.
+- **Comparaison semaine à semaine** (`app/weekly.py`) : les 27 semaines
+  ISO du semestre (25 complètes) avec les mêmes indicateurs et leurs
+  variations contre la semaine précédente — régularité en points,
+  retard moyen, suppressions, voyageurs —, tendance (amélioration à
+  partir de +1 point, dégradation à partir de -1 point) et synthèse
+  (dernière semaine complète, meilleure et pire semaines, plus forte
+  baisse). Les semaines partielles des bords du semestre sont signalées
+  et exclues des variations. Dans le tableau de bord (courbe et huit
+  dernières semaines), sur `/kpi/semaines`, en ligne de commande et en
+  vue PostgreSQL (`vue_comparaison_hebdomadaire`), mêmes définitions
+  partout.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -112,11 +127,11 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **103 tests automatisés** (unittest, bibliothèque standard) sur la
+- **114 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
-  alertes, le journal des incidents, la carte du réseau et le
-  classement des gares.
+  alertes, le journal des incidents, la carte du réseau, le classement
+  des gares et la comparaison semaine à semaine.
 
 ## Indicateurs de la démonstration
 
@@ -158,7 +173,15 @@ Hautes arrive loin devant avec 11,7 minutes de retard moyen
 (+5,8 minutes contre le réseau, p95 à 54 minutes, 28,7 % des arrivées
 à 15 minutes et plus du semestre pour 13,5 % des circulations), quand
 les cinq autres terminus restent entre 4,7 et 5,5 minutes ; en mai
-2026, Cimes Hautes monte à 16,1 minutes de retard moyen.
+2026, Cimes Hautes monte à 16,1 minutes de retard moyen. La lecture
+hebdomadaire date le décrochage à la semaine près : la Ligne des Cimes
+chute de 14,1 points en semaine 14 (30 mars au 5 avril, régularité à
+49,6 %, retard moyen de 15,9 minutes) puis de 8,2 points en semaine 15
+(41,4 %), là où la moyenne mensuelle dilue le début des travaux ; sa
+pire semaine complète est la dernière, S26 à 41,3 %. Côté réseau, la
+meilleure semaine complète est S03 (72,4 %), la pire S19 (62,2 %, plus
+forte baisse du semestre à -7,0 points), et la dernière semaine
+complète S26 est stable à 64,5 % (-0,1 point).
 
 ## Lancement rapide
 
@@ -187,6 +210,7 @@ python3 -m app.alerts --jour 2026-06-17 --heure 18:30    # alertes de régularit
 python3 -m app.incidents --jour 2026-06-17 --heure 18:30 # journal des incidents
 python3 -m app.network_map --jour 2026-06-17 --heure 18:30 # carte SVG du réseau
 python3 -m app.stations --mois 5          # classement des gares par retard moyen
+python3 -m app.weekly --ligne L4          # comparaison semaine à semaine
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -205,12 +229,13 @@ app/alerts.py      alertes de seuil sur la régularité horaire
 app/incidents.py   journal des incidents, épisodes dégradés par ligne
 app/network_map.py carte schématique du réseau, état des lignes
 app/stations.py    classement des gares de destination par retard moyen
+app/weekly.py      comparaison semaine à semaine, variations et synthèse
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             103 tests unittest
+tests/             114 tests unittest
 ```
 
 ## Feuille de route
@@ -241,7 +266,11 @@ Le projet avance par commits quotidiens, une brique à la fois :
   moyen~~ (fait le 29/12 : six gares de destination classées par
   retard moyen, écart au périmètre, part des arrivées à 15 minutes et
   plus, dans le tableau de bord, l'API, la CLI et une vue PostgreSQL,
-  103 tests), comparaison semaine à semaine.
+  103 tests), ~~comparaison semaine à semaine~~ (fait le 30/12 :
+  27 semaines ISO dont 25 complètes, variations et tendance de semaine
+  complète à semaine complète, chute de la Ligne des Cimes datée en
+  S14, dans le tableau de bord, l'API, la CLI et une vue PostgreSQL,
+  114 tests).
 - **Semaine 4** : prévisions simples de retard par ligne et par tranche
   horaire (moyennes mobiles et saisonnalité), rapport hebdomadaire
   automatique en Markdown, durcissement de l'API (pagination, cache).
