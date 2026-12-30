@@ -80,7 +80,8 @@ WITH hebdomadaire AS (
     SELECT
         EXTRACT(ISOYEAR FROM date_trunc('week', f.date_key))::int
             AS annee_iso,
-        EXTRACT(WEEK FROM f.date_key)::int AS semaine_iso,
+        EXTRACT(WEEK FROM date_trunc('week', f.date_key))::int
+            AS semaine_iso,
         date_trunc('week', f.date_key)::date AS debut,
         (date_trunc('week', f.date_key) + INTERVAL '6 days')::date AS fin,
         COUNT(DISTINCT f.date_key) AS jours_presents,
