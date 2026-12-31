@@ -77,6 +77,16 @@ jobs:
           python -m app.weekly --ligne L4 \
             | grep -q "Plus forte baisse d'une semaine à l'autre : 2026-S14"
           grep -q "Comparaison semaine à semaine" apercu/tableau-de-bord.html
+      - name: Vérifier les prévisions de retard
+        run: |
+          python -m app.forecast \
+            | grep -q "Prévisions de retard du 2026-07-01 au 2026-07-07"
+          python -m app.forecast --ligne L4 \
+            | grep -q "cellule la plus à risque est L4"
+          python -m app.forecast \
+            | grep -q "erreur moyenne absolue 1,49 min"
+          grep -q "Prévisions de retard par ligne et par tranche horaire" \
+            apercu/tableau-de-bord.html
 
   docker:
     runs-on: ubuntu-latest
@@ -156,6 +166,16 @@ jobs:
             "http://127.0.0.1:8000/kpi/semaines?ligne=L9")
           echo "ligne inconnue : HTTP $code"
           test "$code" = "400"
+      - name: Vérifier les prévisions de retard dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/kpi/previsions" \
+            | grep -q '"debut": "2026-07-01"'
+          curl -sf "http://127.0.0.1:8000/kpi/previsions?ligne=L4" \
+            | grep -q '"tranche_code": "pointe_matin"'
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/kpi/previsions?horizon=0")
+          echo "horizon invalide : HTTP $code"
+          test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
@@ -172,13 +192,23 @@ jobs:
             -d pilotage_transport -tAc \
             "SELECT COUNT(*) FROM vue_comparaison_hebdomadaire \
              WHERE semaine_complete")
+          previsions=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc \
+            "SELECT COUNT(*) FROM vue_previsions_retard")
+          risque=$(docker compose exec -T postgres psql -U pilote \
+            -d pilotage_transport -tAc \
+            "SELECT line_code FROM vue_previsions_retard \
+             ORDER BY retard_moyen_prevu_min DESC LIMIT 1")
           echo "faits chargés : $faits, lignes : $lignes, gares : $gares"
           echo "semaines : $semaines, complètes : $completes"
+          echo "prévisions : $previsions, cellule à risque : $risque"
           test "$faits" -gt 20000
           test "$lignes" -eq 6
           test "$gares" -eq 6
           test "$semaines" -eq 27
           test "$completes" -eq 25
+          test "$previsions" -eq 210
+          test "$risque" = "L4"
       - name: Arrêter la stack
         if: always()
         run: docker compose down -v
