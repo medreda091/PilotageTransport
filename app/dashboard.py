@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
+from app.forecast import TIME_SLOTS
 from app.kpi import compute_kpis, main_insight
 from app.network_map import render_network_map
 from app.weekly import summarize_weeks
@@ -291,6 +292,64 @@ def render_dashboard(kpis: dict) -> str:
             f"({_signed(drop_week['variation_regularite_points'])} pt)."
         )
 
+    # Prévisions de retard par ligne et par tranche horaire sur les
+    # sept jours suivant les données : matrice ligne × tranche, la
+    # cellule la plus à risque en rouge, validation en rétro-test.
+    # Filtrées par ligne comme la comparaison hebdomadaire ; le mois
+    # filtré, passé, ne concerne pas une prévision.
+    forecast = kpis["previsions"]
+    forecast_cells = {
+        (cell["line_code"], cell["tranche_code"]): cell
+        for cell in forecast["par_ligne_tranche"]
+    }
+    forecast_lines = sorted(
+        {cell["line_code"] for cell in forecast["par_ligne_tranche"]},
+        key=lambda code: -forecast_cells[(code, TIME_SLOTS[0][0])][
+            "niveau_recent_min"
+        ],
+    )
+    riskiest = forecast["synthese"]["cellule_la_plus_a_risque"]
+    validation = forecast["validation"]
+
+    def _forecast_cell(code, slot):
+        cell = forecast_cells[(code, slot)]
+        css = (
+            ' class="risque"'
+            if (code, slot) == (riskiest["line_code"],
+                                riskiest["tranche_code"])
+            else ""
+        )
+        return f"<td{css}>{_fmt(cell['retard_moyen_prevu_min'])} min</td>"
+
+    forecast_rows = "".join(
+        f"<tr><td>{code} · "
+        f"{html.escape(forecast_cells[(code, TIME_SLOTS[0][0])]['line_name'])}"
+        f"</td>"
+        + "".join(_forecast_cell(code, slot)
+                  for slot, _label, _start, _end in TIME_SLOTS)
+        + "</tr>"
+        for code in forecast_lines
+    )
+    forecast_header = "".join(
+        f"<th>{html.escape(label)}</th>"
+        for _slot, label, _start, _end in TIME_SLOTS
+    )
+    forecast_reading = (
+        f"Du {forecast['horizon']['debut']} au "
+        f"{forecast['horizon']['fin']}, la cellule la plus à risque est "
+        f"{riskiest['line_code']} · {riskiest['line_name']} en "
+        f"{riskiest['tranche_label'].lower()} : "
+        f"{_fmt(riskiest['retard_moyen_prevu_min'])} min de retard moyen "
+        f"prévu (fourchette indicative "
+        f"{_fmt(riskiest['fourchette_basse_min'])}-"
+        f"{_fmt(riskiest['fourchette_haute_min'])} min). "
+        f"Rétro-test du {validation['debut_test']} au "
+        f"{validation['fin_test']} : erreur moyenne absolue "
+        f"{_fmt(validation['erreur_moyenne_absolue_min'], 2)} min, "
+        f"contre {_fmt(validation['erreur_naif_historique_min'], 2)} min "
+        f"pour la moyenne d'historique."
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -331,6 +390,7 @@ def render_dashboard(kpis: dict) -> str:
   .perimetre {{ color: {MUTED}; font-size: 13px; line-height: 1.5;
                 margin: 14px 0 0; }}
   tr.selectionnee td {{ background: #fef2f2; font-weight: 600; }}
+  td.risque {{ background: #fef2f2; color: {RED}; font-weight: 700; }}
 </style>
 </head>
 <body>
@@ -390,6 +450,24 @@ def render_dashboard(kpis: dict) -> str:
        semestre sont signalées et exclues. Tendance : amélioration à
        partir de +1 point, dégradation à partir de -1 point. Série
        complète sur <code>/kpi/semaines</code>.</p>
+  </section>
+
+  <section>
+    <h2>Prévisions de retard par ligne et par tranche horaire</h2>
+    <p>{html.escape(forecast_reading)}</p>
+    <table>
+      <tr><th>Ligne</th>{forecast_header}</tr>
+      {forecast_rows}
+    </table>
+    <p class="perimetre">Retard moyen prévu sur les sept jours suivant
+       les données ({forecast['horizon']['debut']} au
+       {forecast['horizon']['fin']}), pour {html.escape(weekly_scope)} :
+       niveau récent de la ligne (moyenne mobile 28 jours) × indice de
+       tranche horaire (12 semaines) × indice du jour de semaine
+       atténué de moitié. C'est la prévision d'un retard moyen de
+       cellule, pas d'une circulation précise ; les suppressions ne
+       sont pas prévues. Fourchettes indicatives et détail jour par
+       jour sur <code>/kpi/previsions</code>.</p>
   </section>
 
   <section>

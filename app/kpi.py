@@ -14,6 +14,8 @@ import statistics
 from datetime import date, timedelta
 from pathlib import Path
 
+from app.forecast import compute_forecast
+
 
 def _percentile(values: list[int], pct: float) -> float:
     if not values:
@@ -247,7 +249,9 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
     par mois), l'évolution mensuelle garde tous les mois (filtrés par
     ligne) et la comparaison semaine à semaine garde toutes les
     semaines (filtrées par ligne, un mois tronquerait les semaines à
-    cheval), pour situer le périmètre dans l'ensemble.
+    cheval), pour situer le périmètre dans l'ensemble. Les prévisions
+    de retard portent sur les sept jours suivant les données, filtrées
+    par ligne ; le mois filtré, passé, ne les concerne pas.
     """
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
@@ -335,6 +339,7 @@ def compute_kpis(db_path: str | Path, line: str | None = None,
         "pointe": _regularity(_tuples([r for r in scope if r["is_peak"]])),
         "creuse": _regularity(_tuples([r for r in scope if not r["is_peak"]])),
         "par_gare": _by_station(scope),
+        "previsions": compute_forecast(facts, line=line),
         "gares_les_plus_touchees": _worst_stations(scope),
         "ligne_la_plus_fragile": {
             "line_code": worst["line_code"],

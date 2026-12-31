@@ -14,6 +14,11 @@ Endpoints :
 - GET /kpi/gares?ligne=L4&mois=5
                             classement des gares de destination par
                             retard moyen décroissant, sur le périmètre
+- GET /kpi/previsions?ligne=L4&horizon=7
+                            prévisions du retard moyen par ligne et
+                            tranche horaire sur les jours suivant les
+                            données (niveau récent 28 jours × indice de
+                            tranche × indice du jour, rétro-test inclus)
 - GET /circulations?ligne=L4&retard_min=15&limite=50
                             circulations filtrées, plus en retard d'abord
 - GET /flux?jour=2026-06-17&heure=18:30
@@ -55,6 +60,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app.alerts import alerts_snapshot
 from app.dashboard import render_dashboard
+from app.forecast import delay_forecast
 from app.incidents import incidents_snapshot
 from app.kpi import compute_kpis, main_insight
 from app.network_map import live_map_svg, network_map_snapshot
@@ -160,6 +166,21 @@ def make_handler(db_path: str | Path):
                 send_kpis(lambda data: data["par_cause"])
             elif parsed.path == "/kpi/gares":
                 send_kpis(lambda data: data["par_gare"])
+            elif parsed.path == "/kpi/previsions":
+                line = params.get("ligne", [""])[0].strip().upper() or None
+                try:
+                    horizon = int(params.get("horizon", ["7"])[0])
+                except ValueError:
+                    self._send(
+                        {"erreur": "horizon doit être un entier de jours"},
+                        status=400,
+                    )
+                    return
+                try:
+                    self._send(delay_forecast(db_path, line=line,
+                                              horizon_days=horizon))
+                except ValueError as error:
+                    self._send({"erreur": str(error)}, status=400)
             elif parsed.path == "/circulations":
                 line = params.get("ligne", [None])[0]
                 try:

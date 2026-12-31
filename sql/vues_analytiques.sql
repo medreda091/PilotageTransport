@@ -139,3 +139,108 @@ SELECT
     END AS variation_voyageurs_pct
 FROM compare
 ORDER BY debut;
+
+-- Prévisions du retard moyen par ligne et par tranche horaire sur les
+-- sept jours suivant les données : même décomposition que
+-- app/forecast.py (niveau récent 28 jours × indice de tranche sur
+-- 84 jours × indice du jour de semaine atténué de moitié), sur les
+-- circulations assurées seulement.
+CREATE OR REPLACE VIEW vue_previsions_retard AS
+WITH bornes AS (
+    SELECT MAX(date_key) AS derniere_date FROM fact_circulation
+),
+assurees AS (
+    SELECT
+        f.date_key,
+        f.line_code,
+        f.delay_minutes,
+        CASE
+            WHEN EXTRACT(HOUR FROM f.planned_departure) < 7
+                THEN 'debut_service'
+            WHEN EXTRACT(HOUR FROM f.planned_departure) < 9
+                THEN 'pointe_matin'
+            WHEN EXTRACT(HOUR FROM f.planned_departure) < 17
+                THEN 'journee'
+            WHEN EXTRACT(HOUR FROM f.planned_departure) < 19
+                THEN 'pointe_soir'
+            ELSE 'soiree'
+        END AS tranche_code,
+        EXTRACT(ISODOW FROM f.date_key)::int - 1 AS jour_semaine
+    FROM fact_circulation f
+    WHERE NOT f.cancelled
+),
+niveau AS (
+    SELECT a.line_code, AVG(a.delay_minutes) AS niveau_recent_min
+    FROM assurees a
+    CROSS JOIN bornes b
+    WHERE a.date_key > b.derniere_date - 28
+      AND a.date_key <= b.derniere_date
+    GROUP BY a.line_code
+),
+saison_ligne AS (
+    SELECT a.line_code, AVG(a.delay_minutes) AS retard_saison_min
+    FROM assurees a
+    CROSS JOIN bornes b
+    WHERE a.date_key > b.derniere_date - 84
+      AND a.date_key <= b.derniere_date
+    GROUP BY a.line_code
+),
+saison_tranche AS (
+    SELECT
+        a.line_code,
+        a.tranche_code,
+        AVG(a.delay_minutes) AS retard_tranche_min,
+        COUNT(*) AS circulations_saison
+    FROM assurees a
+    CROSS JOIN bornes b
+    WHERE a.date_key > b.derniere_date - 84
+      AND a.date_key <= b.derniere_date
+    GROUP BY a.line_code, a.tranche_code
+),
+saison_reseau AS (
+    SELECT AVG(a.delay_minutes) AS retard_reseau_min
+    FROM assurees a
+    CROSS JOIN bornes b
+    WHERE a.date_key > b.derniere_date - 84
+      AND a.date_key <= b.derniere_date
+),
+saison_jour AS (
+    SELECT a.jour_semaine, AVG(a.delay_minutes) AS retard_jour_min
+    FROM assurees a
+    CROSS JOIN bornes b
+    WHERE a.date_key > b.derniere_date - 84
+      AND a.date_key <= b.derniere_date
+    GROUP BY a.jour_semaine
+),
+horizon AS (
+    SELECT
+        (b.derniere_date + s.jour) AS date_prevision,
+        EXTRACT(ISODOW FROM (b.derniere_date + s.jour))::int - 1
+            AS jour_semaine
+    FROM bornes b
+    CROSS JOIN generate_series(1, 7) AS s(jour)
+)
+SELECT
+    h.date_prevision,
+    n.line_code,
+    l.line_name,
+    t.tranche_code,
+    ROUND(n.niveau_recent_min::numeric, 1) AS niveau_recent_min,
+    ROUND((t.retard_tranche_min / sl.retard_saison_min)::numeric, 2)
+        AS indice_tranche,
+    ROUND((1 + 0.5 * (sj.retard_jour_min / sr.retard_reseau_min - 1))::numeric, 3)
+        AS indice_jour,
+    ROUND((
+        n.niveau_recent_min
+        * (t.retard_tranche_min / sl.retard_saison_min)
+        * (1 + 0.5 * (sj.retard_jour_min / sr.retard_reseau_min - 1))
+    )::numeric, 1) AS retard_moyen_prevu_min,
+    t.circulations_saison
+FROM horizon h
+CROSS JOIN niveau n
+JOIN dim_line l ON l.line_code = n.line_code
+JOIN saison_ligne sl ON sl.line_code = n.line_code
+JOIN saison_tranche t ON t.line_code = n.line_code
+JOIN saison_jour sj ON sj.jour_semaine = h.jour_semaine
+CROSS JOIN saison_reseau sr
+ORDER BY h.date_prevision, retard_moyen_prevu_min DESC;

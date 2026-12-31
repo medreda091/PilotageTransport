@@ -38,6 +38,7 @@
   .perimetre { color: #6b7280; font-size: 13px; line-height: 1.5;
                 margin: 14px 0 0; }
   tr.selectionnee td { background: #fef2f2; font-weight: 600; }
+  td.risque { background: #fef2f2; color: #b91c1c; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -115,6 +116,24 @@
        semestre sont signalées et exclues. Tendance : amélioration à
        partir de +1 point, dégradation à partir de -1 point. Série
        complète sur <code>/kpi/semaines</code>.</p>
+  </section>
+
+  <section>
+    <h2>Prévisions de retard par ligne et par tranche horaire</h2>
+    <p>Du 2026-07-01 au 2026-07-07, la cellule la plus à risque est L4 · Ligne des Cimes en pointe du matin (7 h-9 h) : 21,3 min de retard moyen prévu (fourchette indicative 19,2-23,5 min). Rétro-test du 2026-06-17 au 2026-06-30 : erreur moyenne absolue 1,49 min, contre 2,07 min pour la moyenne d&#x27;historique.</p>
+    <table>
+      <tr><th>Ligne</th><th>Début de service (5 h-7 h)</th><th>Pointe du matin (7 h-9 h)</th><th>Journée (9 h-17 h)</th><th>Pointe du soir (17 h-19 h)</th><th>Soirée (19 h-23 h)</th></tr>
+      <tr><td>L4 · Ligne des Cimes</td><td>17,4 min</td><td class="risque">21,3 min</td><td>16,5 min</td><td>20,3 min</td><td>18,2 min</td></tr><tr><td>L5 · Ligne du Nord</td><td>4,7 min</td><td>6,0 min</td><td>5,6 min</td><td>8,7 min</td><td>4,7 min</td></tr><tr><td>L1 · Ligne du Littoral</td><td>4,1 min</td><td>7,4 min</td><td>4,5 min</td><td>6,7 min</td><td>5,2 min</td></tr><tr><td>L3 · Ligne de l&#x27;Est</td><td>5,9 min</td><td>6,9 min</td><td>4,9 min</td><td>5,8 min</td><td>4,3 min</td></tr><tr><td>L6 · Ligne de l&#x27;Ouest</td><td>4,8 min</td><td>7,4 min</td><td>4,6 min</td><td>6,1 min</td><td>4,4 min</td></tr><tr><td>L2 · Ligne du Sud</td><td>3,9 min</td><td>7,6 min</td><td>4,4 min</td><td>6,0 min</td><td>4,8 min</td></tr>
+    </table>
+    <p class="perimetre">Retard moyen prévu sur les sept jours suivant
+       les données (2026-07-01 au
+       2026-07-07), pour tout le réseau :
+       niveau récent de la ligne (moyenne mobile 28 jours) × indice de
+       tranche horaire (12 semaines) × indice du jour de semaine
+       atténué de moitié. C'est la prévision d'un retard moyen de
+       cellule, pas d'une circulation précise ; les suppressions ne
+       sont pas prévues. Fourchettes indicatives et détail jour par
+       jour sur <code>/kpi/previsions</code>.</p>
   </section>
 
   <section>
