@@ -43,12 +43,13 @@ donnée réelle d'exploitant n'est utilisée.
   mensuelle gardent l'ensemble pour situer le périmètre (choix en
   rouge), avec une lecture chiffrée de l'écart au réseau entier.
   Elle contient aussi la **carte schématique du réseau** coloriée par
-  état des lignes sur le mois filtré et la **courbe hebdomadaire** de
-  régularité avec le tableau des huit dernières semaines. Aperçu
-  versionné dans `apercu/`.
+  état des lignes sur le mois filtré, la **courbe hebdomadaire** de
+  régularité avec le tableau des huit dernières semaines et la
+  **matrice des prévisions de retard** par ligne et par tranche
+  horaire. Aperçu versionné dans `apercu/`.
 - **API REST** (`app/api.py`, bibliothèque standard) : `/health`, `/kpi`,
   `/kpi/lignes`, `/kpi/mois`, `/kpi/semaines`, `/kpi/causes`,
-  `/kpi/gares` — tous
+  `/kpi/gares`, `/kpi/previsions` — tous
   filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
   `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
@@ -110,6 +111,17 @@ donnée réelle d'exploitant n'est utilisée.
   dernières semaines), sur `/kpi/semaines`, en ligne de commande et en
   vue PostgreSQL (`vue_comparaison_hebdomadaire`), mêmes définitions
   partout.
+- **Prévisions de retard** (`app/forecast.py`) : retard moyen prévu
+  par ligne et par tranche horaire (début de service, pointes du
+  matin et du soir, journée, soirée) sur les sept jours suivant les
+  données, en trois composantes lisibles — niveau récent de la ligne
+  en moyenne mobile sur 28 jours, indice de tranche horaire sur
+  12 semaines, indice du jour de semaine atténué de moitié. Validées
+  en rétro-test sur les 14 derniers jours contre la moyenne
+  d'historique, avec fourchette indicative par ligne. Dans le tableau
+  de bord (matrice ligne × tranche), sur `/kpi/previsions`, en ligne
+  de commande et en vue PostgreSQL (`vue_previsions_retard`), mêmes
+  définitions partout. Les suppressions ne sont pas prévues.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -127,11 +139,12 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **114 tests automatisés** (unittest, bibliothèque standard) sur la
+- **125 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
   alertes, le journal des incidents, la carte du réseau, le classement
-  des gares et la comparaison semaine à semaine.
+  des gares, la comparaison semaine à semaine et les prévisions de
+  retard.
 
 ## Indicateurs de la démonstration
 
@@ -181,7 +194,17 @@ chute de 14,1 points en semaine 14 (30 mars au 5 avril, régularité à
 pire semaine complète est la dernière, S26 à 41,3 %. Côté réseau, la
 meilleure semaine complète est S03 (72,4 %), la pire S19 (62,2 %, plus
 forte baisse du semestre à -7,0 points), et la dernière semaine
-complète S26 est stable à 64,5 % (-0,1 point).
+complète S26 est stable à 64,5 % (-0,1 point). Les prévisions pour la
+semaine du 1er au 7 juillet 2026 prolongent ce diagnostic : la cellule
+la plus à risque est la Ligne des Cimes en pointe du matin, à
+21,3 minutes de retard moyen prévu (fourchette indicative
+19,2-23,5 minutes, niveau récent 18,0 minutes), quand aucune autre
+ligne ne dépasse 8,7 minutes quelle que soit la tranche. En
+rétro-test sur les 14 derniers jours du semestre, la méthode se trompe
+de 1,49 minute en moyenne par cellule ligne × tranche, contre
+2,07 minutes pour la moyenne d'historique (28,1 % de mieux) : le
+niveau récent capte le décrochage là où la moyenne de semestre le
+dilue.
 
 ## Lancement rapide
 
@@ -211,6 +234,7 @@ python3 -m app.incidents --jour 2026-06-17 --heure 18:30 # journal des incidents
 python3 -m app.network_map --jour 2026-06-17 --heure 18:30 # carte SVG du réseau
 python3 -m app.stations --mois 5          # classement des gares par retard moyen
 python3 -m app.weekly --ligne L4          # comparaison semaine à semaine
+python3 -m app.forecast                   # prévisions de retard par ligne et tranche
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -230,12 +254,13 @@ app/incidents.py   journal des incidents, épisodes dégradés par ligne
 app/network_map.py carte schématique du réseau, état des lignes
 app/stations.py    classement des gares de destination par retard moyen
 app/weekly.py      comparaison semaine à semaine, variations et synthèse
+app/forecast.py    prévisions de retard par ligne et tranche horaire
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             114 tests unittest
+tests/             125 tests unittest
 ```
 
 ## Feuille de route
@@ -271,9 +296,13 @@ Le projet avance par commits quotidiens, une brique à la fois :
   complète à semaine complète, chute de la Ligne des Cimes datée en
   S14, dans le tableau de bord, l'API, la CLI et une vue PostgreSQL,
   114 tests).
-- **Semaine 4** : prévisions simples de retard par ligne et par tranche
-  horaire (moyennes mobiles et saisonnalité), rapport hebdomadaire
-  automatique en Markdown, durcissement de l'API (pagination, cache).
+- **Semaine 4** : ~~prévisions simples de retard par ligne et par
+  tranche horaire (moyennes mobiles et saisonnalité)~~ (fait le 31/12 :
+  niveau récent 28 jours × indice de tranche × indice du jour atténué,
+  rétro-test à 1,49 minute d'erreur moyenne contre 2,07 pour la
+  moyenne d'historique, dans le tableau de bord, l'API, la CLI et une
+  vue PostgreSQL, 125 tests), rapport hebdomadaire automatique en
+  Markdown, durcissement de l'API (pagination, cache).
 
 ## Limites honnêtes
 
@@ -287,3 +316,7 @@ Le projet avance par commits quotidiens, une brique à la fois :
   DAX et requêtes Power Query prêts à importer.
 - L'aperçu PNG est dessiné par le code (Pillow si disponible) ; le
   tableau de bord HTML reste la référence visuelle.
+- Les prévisions portent sur un retard moyen de cellule ligne ×
+  tranche, pas sur une circulation précise ; la fourchette affichée
+  est l'erreur moyenne du rétro-test par ligne, pas un intervalle de
+  confiance, et les suppressions ne sont pas prévues.
