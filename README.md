@@ -52,7 +52,9 @@ donnée réelle d'exploitant n'est utilisée.
   `/kpi/gares`, `/kpi/previsions` — tous
   filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
-  `/circulations?ligne=L4&retard_min=15&limite=50`, le flux simulé sur
+  `/circulations?ligne=L4&retard_min=15&limite=50`, le rapport
+  hebdomadaire en Markdown sur `/rapport/hebdomadaire?semaine=2026-S26`,
+  le flux simulé sur
   `/flux`, `/flux/evenements`, `/flux/alertes`, `/flux/incidents` et
   `/flux/carte`, la carte du réseau en SVG sur `/carte.svg`, et le
   tableau de bord sur `/`.
@@ -122,6 +124,18 @@ donnée réelle d'exploitant n'est utilisée.
   de bord (matrice ligne × tranche), sur `/kpi/previsions`, en ligne
   de commande et en vue PostgreSQL (`vue_previsions_retard`), mêmes
   définitions partout. Les suppressions ne sont pas prévues.
+- **Rapport hebdomadaire** (`app/weekly_report.py`) : le rapport de
+  comité de la semaine en Markdown, prêt à partager — synthèse
+  chiffrée, indicateurs du réseau contre la semaine précédente,
+  détail par ligne aux seuils des alertes (critique sous 50 % de
+  régularité, vigilance sous 60 %), causes, gares de destination,
+  pointe contre creuse et points de vigilance déduits des chiffres.
+  Par défaut la dernière semaine complète, sinon `--semaine 2026-S14` ;
+  les semaines partielles sont signalées et sans variation. Pour la
+  dernière semaine complète, les prévisions des sept jours suivant
+  les données ferment le rapport. En ligne de commande, sur
+  `/rapport/hebdomadaire` et versionné dans `rapports/`, mêmes
+  définitions partout.
 - **Chargement PostgreSQL** (`app/postgres_loader.py`) : quand
   `DATABASE_URL` est définie, dimensions et faits sont recopiés dans
   PostgreSQL (schéma et vues de `sql/`), de façon idempotente et
@@ -139,12 +153,12 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **125 tests automatisés** (unittest, bibliothèque standard) sur la
+- **136 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
   alertes, le journal des incidents, la carte du réseau, le classement
-  des gares, la comparaison semaine à semaine et les prévisions de
-  retard.
+  des gares, la comparaison semaine à semaine, les prévisions de
+  retard et le rapport hebdomadaire.
 
 ## Indicateurs de la démonstration
 
@@ -204,7 +218,13 @@ rétro-test sur les 14 derniers jours du semestre, la méthode se trompe
 de 1,49 minute en moyenne par cellule ligne × tranche, contre
 2,07 minutes pour la moyenne d'historique (28,1 % de mieux) : le
 niveau récent capte le décrochage là où la moyenne de semestre le
-dilue.
+dilue. Le rapport hebdomadaire de la dernière semaine complète
+(`rapports/rapport-hebdomadaire-2026-S26.md`) tient ce diagnostic en
+une page : réseau stable à 64,5 % mais suppressions en hausse
+(2,64 %, +0,78 point), Ligne des Cimes seule en critique à 41,3 %
+(retard moyen 19,2 minutes, suppressions 8,70 %), travaux en cause
+dominante avec 29,5 % des minutes perdues de la semaine, et les
+prévisions de la semaine suivante en conclusion.
 
 ## Lancement rapide
 
@@ -235,6 +255,8 @@ python3 -m app.network_map --jour 2026-06-17 --heure 18:30 # carte SVG du résea
 python3 -m app.stations --mois 5          # classement des gares par retard moyen
 python3 -m app.weekly --ligne L4          # comparaison semaine à semaine
 python3 -m app.forecast                   # prévisions de retard par ligne et tranche
+python3 -m app.weekly_report              # rapport hebdomadaire Markdown (dernière semaine complète)
+python3 -m app.weekly_report --semaine 2026-S14 --afficher  # une semaine précise, à l'écran
 python3 -m app.export_csv # exporte le modèle en étoile en CSV (Power BI)
 python3 -m app.dashboard  # régénère apercu/tableau-de-bord.html et le PNG
 python3 -m unittest discover -s tests -v
@@ -255,12 +277,14 @@ app/network_map.py carte schématique du réseau, état des lignes
 app/stations.py    classement des gares de destination par retard moyen
 app/weekly.py      comparaison semaine à semaine, variations et synthèse
 app/forecast.py    prévisions de retard par ligne et tranche horaire
+app/weekly_report.py  rapport hebdomadaire automatique en Markdown
 app/dashboard.py   tableau de bord HTML/SVG et aperçu PNG
 app/api.py         API REST (bibliothèque standard)
 app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
-tests/             125 tests unittest
+rapports/          rapport hebdomadaire versionné (dernière semaine complète)
+tests/             136 tests unittest
 ```
 
 ## Feuille de route
@@ -301,8 +325,12 @@ Le projet avance par commits quotidiens, une brique à la fois :
   niveau récent 28 jours × indice de tranche × indice du jour atténué,
   rétro-test à 1,49 minute d'erreur moyenne contre 2,07 pour la
   moyenne d'historique, dans le tableau de bord, l'API, la CLI et une
-  vue PostgreSQL, 125 tests), rapport hebdomadaire automatique en
-  Markdown, durcissement de l'API (pagination, cache).
+  vue PostgreSQL, 125 tests), ~~rapport hebdomadaire automatique en
+  Markdown~~ (fait le 01/01 : synthèse, indicateurs contre la semaine
+  précédente, lignes aux seuils des alertes, causes, gares, points de
+  vigilance et prévisions en conclusion pour la dernière semaine
+  complète, en CLI, sur `/rapport/hebdomadaire` et versionné dans
+  `rapports/`, 136 tests), durcissement de l'API (pagination, cache).
 
 ## Limites honnêtes
 
