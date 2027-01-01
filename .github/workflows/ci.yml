@@ -87,6 +87,17 @@ jobs:
             | grep -q "erreur moyenne absolue 1,49 min"
           grep -q "Prévisions de retard par ligne et par tranche horaire" \
             apercu/tableau-de-bord.html
+      - name: Vérifier le rapport hebdomadaire en Markdown
+        run: |
+          python -m app.weekly_report \
+            | grep -q "Rapport hebdomadaire 2026-S26 écrit dans"
+          test -s rapports/rapport-hebdomadaire-2026-S26.md
+          grep -q "# Rapport hebdomadaire — 2026-S26" \
+            rapports/rapport-hebdomadaire-2026-S26.md
+          grep -q "L4 · Ligne des Cimes | critique | 41,3" \
+            rapports/rapport-hebdomadaire-2026-S26.md
+          python -m app.weekly_report --semaine 2026-S14 --afficher \
+            | grep -q "# Rapport hebdomadaire — 2026-S14"
 
   docker:
     runs-on: ubuntu-latest
@@ -175,6 +186,16 @@ jobs:
           code=$(curl -s -o /dev/null -w "%{http_code}" \
             "http://127.0.0.1:8000/kpi/previsions?horizon=0")
           echo "horizon invalide : HTTP $code"
+          test "$code" = "400"
+      - name: Vérifier le rapport hebdomadaire dans la stack
+        run: |
+          curl -sf "http://127.0.0.1:8000/rapport/hebdomadaire" \
+            | grep -q "# Rapport hebdomadaire — 2026-S26"
+          curl -sf "http://127.0.0.1:8000/rapport/hebdomadaire?semaine=2026-S14" \
+            | grep -q "## Points de vigilance"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/rapport/hebdomadaire?semaine=S99")
+          echo "semaine inconnue : HTTP $code"
           test "$code" = "400"
       - name: Vérifier le chargement PostgreSQL
         run: |
