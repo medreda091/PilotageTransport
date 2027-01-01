@@ -19,6 +19,11 @@ Endpoints :
                             tranche horaire sur les jours suivant les
                             données (niveau récent 28 jours × indice de
                             tranche × indice du jour, rétro-test inclus)
+- GET /rapport/hebdomadaire?semaine=2026-S26
+                            rapport hebdomadaire en Markdown (synthèse,
+                            indicateurs contre la semaine précédente,
+                            lignes, causes, gares, points de vigilance) ;
+                            sans paramètre, dernière semaine complète
 - GET /circulations?ligne=L4&retard_min=15&limite=50
                             circulations filtrées, plus en retard d'abord
 - GET /flux?jour=2026-06-17&heure=18:30
@@ -65,6 +70,7 @@ from app.incidents import incidents_snapshot
 from app.kpi import compute_kpis, main_insight
 from app.network_map import live_map_svg, network_map_snapshot
 from app.realtime import DEFAULT_CLOCK, received_events, snapshot
+from app.weekly_report import build_weekly_report, render_markdown
 
 
 def list_circulations(db_path: str | Path, line: str | None = None,
@@ -181,6 +187,15 @@ def make_handler(db_path: str | Path):
                                               horizon_days=horizon))
                 except ValueError as error:
                     self._send({"erreur": str(error)}, status=400)
+            elif parsed.path == "/rapport/hebdomadaire":
+                week_spec = params.get("semaine", [None])[0] or None
+                try:
+                    report = build_weekly_report(db_path, week_spec)
+                except ValueError as error:
+                    self._send({"erreur": str(error)}, status=400)
+                else:
+                    self._send(render_markdown(report),
+                               content_type="text/markdown")
             elif parsed.path == "/circulations":
                 line = params.get("ligne", [None])[0]
                 try:
