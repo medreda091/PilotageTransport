@@ -52,12 +52,26 @@ donnée réelle d'exploitant n'est utilisée.
   `/kpi/gares`, `/kpi/previsions` — tous
   filtrables par
   `?ligne=L4&mois=5` (valeur inconnue : 400 motivé) —,
-  `/circulations?ligne=L4&retard_min=15&limite=50`, le rapport
+  `/circulations?ligne=L4&retard_min=15&page=2&par_page=50`
+  (paginé, avec total et pages ; `limite` reste un alias de
+  `par_page`), le rapport
   hebdomadaire en Markdown sur `/rapport/hebdomadaire?semaine=2026-S26`,
   le flux simulé sur
   `/flux`, `/flux/evenements`, `/flux/alertes`, `/flux/incidents` et
   `/flux/carte`, la carte du réseau en SVG sur `/carte.svg`, et le
   tableau de bord sur `/`.
+- **Durcissement de l'API** (`app/api.py`) : `/circulations` est paginé
+  (`page`, `par_page` jusqu'à 200, total et nombre de pages dans la
+  réponse, ordre stable départagé par l'identifiant pour que les pages
+  ne se recouvrent jamais) ; les réponses GET réussies portent un ETag
+  fort et `Cache-Control: public, max-age=60` (`If-None-Match` renvoie
+  304 sans corps), et le serveur les garde 60 secondes en mémoire
+  (`X-Cache: MISS` puis `HIT`), invalidées dès que le fichier de base
+  change. `/health` et les erreurs ne sont jamais mis en cache. Un
+  paramètre inconnu ou hors bornes renvoie un 400 motivé, une méthode
+  autre que GET un 405. Exemple : les circulations de la Ligne des
+  Cimes à 15 minutes et plus tiennent en 771 lignes, soit 16 pages de
+  50, là où le semestre entier en compte 26 440 (529 pages).
 - **Flux temps réel simulé** (`app/realtime.py`) : une journée de
   circulations rejouée minute par minute dans l'ordre chronologique
   (arrivée réelle pour une circulation assurée, départ prévu pour une
@@ -153,12 +167,13 @@ donnée réelle d'exploitant n'est utilisée.
   healthchecks, GitHub Actions qui lance les tests, régénère le tableau de
   bord et démarre réellement la stack pour vérifier `/health`, `/kpi` et
   le nombre de faits chargés dans PostgreSQL.
-- **136 tests automatisés** (unittest, bibliothèque standard) sur la
+- **148 tests automatisés** (unittest, bibliothèque standard) sur la
   génération, l'ETL, les KPI et leurs filtres, l'API, le tableau de
   bord, le chargement PostgreSQL, l'export CSV, le flux simulé, les
   alertes, le journal des incidents, la carte du réseau, le classement
   des gares, la comparaison semaine à semaine, les prévisions de
-  retard et le rapport hebdomadaire.
+  retard, le rapport hebdomadaire, la pagination et le cache de
+  l'API.
 
 ## Indicateurs de la démonstration
 
@@ -284,7 +299,7 @@ app/main.py        pipeline puis service, point d'entrée Docker
 sql/               schéma PostgreSQL et vues analytiques
 powerbi/           modèle en étoile, mesures DAX, Power Query
 rapports/          rapport hebdomadaire versionné (dernière semaine complète)
-tests/             136 tests unittest
+tests/             148 tests unittest
 ```
 
 ## Feuille de route
@@ -330,7 +345,13 @@ Le projet avance par commits quotidiens, une brique à la fois :
   précédente, lignes aux seuils des alertes, causes, gares, points de
   vigilance et prévisions en conclusion pour la dernière semaine
   complète, en CLI, sur `/rapport/hebdomadaire` et versionné dans
-  `rapports/`, 136 tests), durcissement de l'API (pagination, cache).
+  `rapports/`, 136 tests), ~~durcissement de l'API (pagination,
+  cache)~~ (fait le 02/01 : `/circulations` paginé avec total et
+  ordre stable, ETag et cache mémoire de 60 secondes invalidé dès
+  que la base change, paramètres inconnus et hors bornes en 400
+  motivé, méthodes autres que GET en 405, 148 tests).
+
+Feuille de route des quatre semaines terminée le 02/01/2027.
 
 ## Limites honnêtes
 
