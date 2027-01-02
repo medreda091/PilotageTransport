@@ -197,6 +197,41 @@ jobs:
             "http://127.0.0.1:8000/rapport/hebdomadaire?semaine=S99")
           echo "semaine inconnue : HTTP $code"
           test "$code" = "400"
+      - name: Vérifier la pagination et le cache de l'API
+        run: |
+          curl -sf "http://127.0.0.1:8000/circulations?ligne=L4&retard_min=15&par_page=50&page=1" \
+            | grep -q '"total": 771'
+          curl -sf "http://127.0.0.1:8000/circulations?ligne=L4&retard_min=15&par_page=50&page=16" \
+            | grep -q '"a_suivante": false'
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/circulations?par_page=201")
+          echo "par_page hors bornes : HTTP $code"
+          test "$code" = "400"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://127.0.0.1:8000/kpi?foo=1")
+          echo "paramètre inconnu : HTTP $code"
+          test "$code" = "400"
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            "http://127.0.0.1:8000/kpi")
+          echo "POST sur /kpi : HTTP $code"
+          test "$code" = "405"
+          entetes1=$(curl -s -D - -o /dev/null \
+            "http://127.0.0.1:8000/kpi/causes?ligne=L2&mois=2")
+          echo "$entetes1" | grep -qi "^x-cache: MISS"
+          etag=$(echo "$entetes1" | tr -d '\r' \
+            | awk 'tolower($1)=="etag:" {print $2}')
+          echo "ETag : $etag"
+          test -n "$etag"
+          curl -s -D - -o /dev/null \
+            "http://127.0.0.1:8000/kpi/causes?ligne=L2&mois=2" \
+            | grep -qi "^x-cache: HIT"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "If-None-Match: $etag" \
+            "http://127.0.0.1:8000/kpi/causes?ligne=L2&mois=2")
+          echo "If-None-Match : HTTP $code"
+          test "$code" = "304"
+          curl -s -D - -o /dev/null "http://127.0.0.1:8000/health" \
+            | grep -qi "^cache-control: no-store"
       - name: Vérifier le chargement PostgreSQL
         run: |
           faits=$(docker compose exec -T postgres psql -U pilote \
